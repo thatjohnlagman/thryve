@@ -436,14 +436,7 @@ export function AIChatScreen() {
     }
   }, [messages])
 
-  useEffect(() => {
-    document.body.style.overflow = "hidden"
-    document.documentElement.style.overflow = "hidden"
-    return () => {
-      document.body.style.overflow = ""
-      document.documentElement.style.overflow = ""
-    }
-  }, [])
+  // Body scroll locking is managed by Home based on activeTab so hidden mounted tabs never freeze page scroll.
 
   useEffect(() => {
     if (!emblaApi) return

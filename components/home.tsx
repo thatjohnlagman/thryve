@@ -503,6 +503,20 @@ export default function Home() {
     prevActiveTabRef.current = activeTab
   }, [activeTab])
 
+  useEffect(() => {
+    if (activeTab === "ai-chat") {
+      document.body.style.overflow = "hidden"
+      document.documentElement.style.overflow = "hidden"
+    } else {
+      document.body.style.overflow = ""
+      document.documentElement.style.overflow = ""
+    }
+    return () => {
+      document.body.style.overflow = ""
+      document.documentElement.style.overflow = ""
+    }
+  }, [activeTab])
+
   const renderAuthScreen = () => {
     switch (authState) {
       case "login":
