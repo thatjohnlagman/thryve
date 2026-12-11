@@ -1509,29 +1509,27 @@ Focus on creating a fully functional, production-ready prototype that users can 
                 <div className="space-y-3">
                   <Input
                     placeholder="Enter a Topic to Explore"
-                    className="w-full rounded-lg"
+                    className="h-12 w-full rounded-lg border-2 border-slate-300 bg-slate-50 px-4 text-base text-slate-900 shadow-sm placeholder:text-slate-500 focus-visible:border-[#E0000A] focus-visible:ring-2 focus-visible:ring-[#E0000A]/20"
                     value={topicInput}
                     onChange={(e) => setTopicInput(e.target.value)}
                   />
                   <p className="text-sm text-gray-600">
                     Stay ahead with trends tracked from thousands of verified data points.
                   </p>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-gray-600">Number of trends:</span>
-                      <Select value={prototypeCount} onValueChange={setPrototypeCount}>
-                        <SelectTrigger className="w-16 h-8 rounded-lg">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="1">1</SelectItem>
-                          <SelectItem value="2">2</SelectItem>
-                          <SelectItem value="3">3</SelectItem>
-                          <SelectItem value="4">4</SelectItem>
-                          <SelectItem value="5">5</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  <div className="flex items-center justify-between rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 shadow-sm">
+                    <span className="text-sm font-semibold text-slate-700">Number of trends:</span>
+                    <Select value={prototypeCount} onValueChange={setPrototypeCount}>
+                      <SelectTrigger className="h-10 w-20 rounded-md border-2 border-slate-300 bg-white shadow-sm focus:ring-2 focus:ring-[#E0000A]/20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1</SelectItem>
+                        <SelectItem value="2">2</SelectItem>
+                        <SelectItem value="3">3</SelectItem>
+                        <SelectItem value="4">4</SelectItem>
+                        <SelectItem value="5">5</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <Button
                     onClick={() => searchForMoreTrends(Number.parseInt(prototypeCount))}
