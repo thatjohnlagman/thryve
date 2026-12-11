@@ -871,7 +871,7 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-gray-600">{member.role}</p>
+                      {!member.isCreator && <p className="text-sm text-gray-600">{member.role}</p>}
                     </div>
                   </div>
                   {isLeader &&
