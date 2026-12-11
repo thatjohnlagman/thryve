@@ -22,6 +22,8 @@ export interface ApiKeyPoolStatus {
   activeSlot: number
   totalKeys: number
   label: string
+  mode: "manual" | "auto"
+  preferredSlot: number | null
   keys: KeySlotStatus[]
 }
 
@@ -69,9 +71,20 @@ export function isTavilyQuotaOrAuthStatus(status: number, bodyText = ""): boolea
   return /rate limit|usage limit|quota|insufficient credit|exceeded|unauthorized|invalid api key/i.test(bodyText)
 }
 
+export function getTavilyKeyBySlot(slot: number, extraKeys: string[] = []): string | null {
+  if (!Number.isInteger(slot) || slot < 1) return null
+  const all = getTavilyApiKeys(extraKeys)
+  return all[slot - 1] ?? null
+}
+
 export function markTavilyKeyLimited(apiKey: string): void {
   if (!apiKey || process.env.VITEST) return
   tavilyQuotaUntil.set(apiKey, Date.now() + TAVILY_QUOTA_COOLDOWN_MS)
+}
+
+export function clearTavilyKeyCooldown(apiKey: string): void {
+  if (!apiKey) return
+  tavilyQuotaUntil.delete(apiKey)
 }
 
 function getTavilyCooldownRemainingSec(apiKey: string): number {
@@ -91,6 +104,20 @@ export function getOrderedTavilyKeys(extraKeys: string[] = []): Array<{ key: str
   const healthy = indexed.filter((item) => getTavilyCooldownRemainingSec(item.key) === 0)
   const cooled = indexed.filter((item) => getTavilyCooldownRemainingSec(item.key) > 0)
 
+  const preferredSlot = getRequestCustomKeys().tavilyPreferredSlot
+  if (preferredSlot !== null && preferredSlot >= 1 && preferredSlot <= all.length) {
+    const preferredIdx = preferredSlot - 1
+    const preferredHealthy = healthy.find((item) => item.poolIndex === preferredIdx)
+    if (preferredHealthy) {
+      return [
+        preferredHealthy,
+        ...healthy.filter((item) => item.poolIndex !== preferredIdx),
+        ...cooled,
+      ]
+    }
+    return [...healthy, ...cooled]
+  }
+
   const orderedHealthy =
     process.env.VITEST || healthy.length <= 1
       ? healthy
@@ -107,12 +134,22 @@ export function getTavilyPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus 
   const serverSet = new Set(serverKeys)
   const allKeys = getTavilyApiKeys(extraKeys)
   const totalKeys = allKeys.length
+  const rawPreferredSlot = getRequestCustomKeys().tavilyPreferredSlot
+  const preferredSlot =
+    rawPreferredSlot !== null && rawPreferredSlot >= 1 && rawPreferredSlot <= totalKeys
+      ? rawPreferredSlot
+      : null
 
   if (totalKeys === 0) {
-    return { activeSlot: 0, totalKeys: 0, label: "0 / 0", keys: [] }
+    return { activeSlot: 0, totalKeys: 0, label: "0 / 0", mode: "auto", preferredSlot: null, keys: [] }
   }
 
-  let activeIdx = lastActiveSlotIndex >= 0 && lastActiveSlotIndex < totalKeys ? lastActiveSlotIndex : 0
+  let activeIdx =
+    preferredSlot !== null
+      ? preferredSlot - 1
+      : lastActiveSlotIndex >= 0 && lastActiveSlotIndex < totalKeys
+        ? lastActiveSlotIndex
+        : 0
   if (getTavilyCooldownRemainingSec(allKeys[activeIdx]) > 0) {
     const firstHealthy = allKeys.findIndex((k) => getTavilyCooldownRemainingSec(k) === 0)
     if (firstHealthy !== -1) activeIdx = firstHealthy
@@ -135,6 +172,8 @@ export function getTavilyPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus 
     activeSlot: activeIdx + 1,
     totalKeys,
     label: `${activeIdx + 1} / ${totalKeys}`,
+    mode: preferredSlot !== null ? "manual" : "auto",
+    preferredSlot,
     keys,
   }
 }

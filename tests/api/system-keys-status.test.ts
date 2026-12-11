@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
-import { GEMINI_KEYS_HEADER, TAVILY_KEYS_HEADER } from "@/lib/custom-api-keys"
+import {
+  GEMINI_ACTIVE_SLOT_HEADER,
+  GEMINI_KEYS_HEADER,
+  TAVILY_ACTIVE_SLOT_HEADER,
+  TAVILY_KEYS_HEADER,
+} from "@/lib/custom-api-keys"
 
 const geminiState = vi.hoisted(() => ({
   handler: undefined as ((apiKey: string, model: string) => Promise<any>) | undefined,
@@ -45,6 +50,8 @@ describe("GET / POST /api/system/keys-status", () => {
       headers: {
         [GEMINI_KEYS_HEADER]: "AIzaSyCustomUserGem99999",
         [TAVILY_KEYS_HEADER]: "tvly-CustomUserTav888888",
+        [GEMINI_ACTIVE_SLOT_HEADER]: "2",
+        [TAVILY_ACTIVE_SLOT_HEADER]: "2",
       },
     })
 
@@ -53,10 +60,14 @@ describe("GET / POST /api/system/keys-status", () => {
     const body = await res.json()
 
     expect(body.gemini.totalKeys).toBe(3)
-    expect(body.gemini.label).toMatch(/^\d+ \/ 3$/)
+    expect(body.gemini.mode).toBe("manual")
+    expect(body.gemini.activeSlot).toBe(2)
+    expect(body.gemini.label).toBe("2 / 3")
     expect(body.gemini.keys[2].source).toBe("custom")
     expect(body.tavily.totalKeys).toBe(2)
-    expect(body.tavily.label).toMatch(/^\d+ \/ 2$/)
+    expect(body.tavily.mode).toBe("manual")
+    expect(body.tavily.activeSlot).toBe(2)
+    expect(body.tavily.label).toBe("2 / 2")
     expect(body.tavily.keys[1].source).toBe("custom")
 
     // Raw keys must never leak in serialized output
@@ -160,5 +171,34 @@ describe("GET / POST /api/system/keys-status", () => {
       }),
     )
     expect(await badRes.json()).toMatchObject({ valid: false, limitHit: false, status: "invalid" })
+  })
+
+  it("POST supports live testing an existing server or custom slot by slot number without exposing secrets", async () => {
+    geminiState.handler = async (key) => {
+      expect(key).toBe("AIzaSyServerGemKeyTwo67890")
+      return { response: { text: () => "OK" } }
+    }
+
+    const slotRes = await POST(
+      new NextRequest("http://localhost:3000/api/system/keys-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "gemini", slot: 2 }),
+      }),
+    )
+    expect(slotRes.status).toBe(200)
+    const slotBody = await slotRes.json()
+    expect(slotBody).toMatchObject({ valid: true, limitHit: false, status: "ready", slot: 2 })
+    expect(typeof slotBody.latencyMs).toBe("number")
+    expect(JSON.stringify(slotBody)).not.toContain("AIzaSyServerGemKeyTwo67890")
+
+    const missingSlotRes = await POST(
+      new NextRequest("http://localhost:3000/api/system/keys-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "gemini", slot: 99 }),
+      }),
+    )
+    expect(missingSlotRes.status).toBe(404)
   })
 })

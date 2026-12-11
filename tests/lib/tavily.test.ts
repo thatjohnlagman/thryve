@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { TAVILY_KEYS_HEADER } from "@/lib/custom-api-keys"
+import { TAVILY_ACTIVE_SLOT_HEADER, TAVILY_KEYS_HEADER } from "@/lib/custom-api-keys"
 import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import {
   getTavilyApiKeys,
@@ -107,5 +107,37 @@ describe("lib/tavily multi-key rotation & pool status", () => {
     // Active slot skips cooled slot #1
     expect(status.activeSlot).toBeGreaterThanOrEqual(2)
     expect(status.label).toBe(`${status.activeSlot} / 3`)
+  })
+
+  it("prioritizes manually chosen Tavily slot via header in both status and search rotation", async () => {
+    const usedAuthHeaders: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const auth = String((init?.headers as Record<string, string>)?.Authorization || "")
+        usedAuthHeaders.push(auth)
+        if (auth.includes("tvly-server-backup-222222")) {
+          return new Response("Too many requests", { status: 429 })
+        }
+        return new Response(JSON.stringify({ results: [{ title: "OK" }] }), { status: 200 })
+      }),
+    )
+
+    const headers = new Headers({ [TAVILY_ACTIVE_SLOT_HEADER]: "2" })
+    const pool = runWithRequestCustomKeys(headers, () => getTavilyPoolStatus())
+    expect(pool.mode).toBe("manual")
+    expect(pool.preferredSlot).toBe(2)
+    expect(pool.activeSlot).toBe(2)
+    expect(pool.label).toBe("2 / 3")
+
+    // Choosing slot #2 puts key #2 first, then fails over to #1 if #2 returns 429
+    const res = await runWithRequestCustomKeys(headers, () =>
+      searchTavilyWithRotation(["pinned test"], { maxResults: 1 }),
+    )
+    expect(usedAuthHeaders).toEqual([
+      "Bearer tvly-server-backup-222222",
+      "Bearer tvly-server-primary-111111",
+    ])
+    expect(res.usedKeySlot).toBe(1)
   })
 })

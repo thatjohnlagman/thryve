@@ -58,6 +58,17 @@ export function markKeyQuotaExceeded(apiKey: string): void {
   keyQuotaUntil.set(apiKey, Date.now() + KEY_QUOTA_COOLDOWN_MS)
 }
 
+export function clearGeminiKeyCooldown(apiKey: string): void {
+  if (!apiKey) return
+  keyQuotaUntil.delete(apiKey)
+}
+
+export function getGeminiKeyBySlot(slot: number, extraKeys: string[] = []): string | null {
+  if (!Number.isInteger(slot) || slot < 1) return null
+  const all = getGeminiApiKeys(extraKeys)
+  return all[slot - 1] ?? null
+}
+
 function isKeyInCooldown(apiKey: string): boolean {
   return getGeminiCooldownRemainingSec(apiKey) > 0
 }
@@ -120,13 +131,22 @@ export function getGeminiPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus 
   const serverSet = new Set(serverKeys)
   const allKeys = getGeminiApiKeys(extraKeys)
   const totalKeys = allKeys.length
+  const rawPreferredSlot = getRequestCustomKeys().geminiPreferredSlot
+  const preferredSlot =
+    rawPreferredSlot !== null && rawPreferredSlot >= 1 && rawPreferredSlot <= totalKeys
+      ? rawPreferredSlot
+      : null
 
   if (totalKeys === 0) {
-    return { activeSlot: 0, totalKeys: 0, label: "0 / 0", keys: [] }
+    return { activeSlot: 0, totalKeys: 0, label: "0 / 0", mode: "auto", preferredSlot: null, keys: [] }
   }
 
   let activeIdx =
-    lastGeminiActiveSlotIndex >= 0 && lastGeminiActiveSlotIndex < totalKeys ? lastGeminiActiveSlotIndex : 0
+    preferredSlot !== null
+      ? preferredSlot - 1
+      : lastGeminiActiveSlotIndex >= 0 && lastGeminiActiveSlotIndex < totalKeys
+        ? lastGeminiActiveSlotIndex
+        : 0
   if (getGeminiCooldownRemainingSec(allKeys[activeIdx]) > 0) {
     const firstHealthy = allKeys.findIndex((k) => getGeminiCooldownRemainingSec(k) === 0)
     if (firstHealthy !== -1) activeIdx = firstHealthy
@@ -149,6 +169,8 @@ export function getGeminiPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus 
     activeSlot: activeIdx + 1,
     totalKeys,
     label: `${activeIdx + 1} / ${totalKeys}`,
+    mode: preferredSlot !== null ? "manual" : "auto",
+    preferredSlot,
     keys,
   }
 }
@@ -157,6 +179,16 @@ export function getHealthyGeminiApiKeys(): string[] {
   const all = getGeminiApiKeys()
   const healthy = all.filter((k) => !isKeyInCooldown(k))
   const list = healthy.length > 0 ? healthy : all
+
+  const preferredSlot = getRequestCustomKeys().geminiPreferredSlot
+  if (preferredSlot !== null && preferredSlot >= 1 && preferredSlot <= all.length) {
+    const chosenKey = all[preferredSlot - 1]
+    if (list.includes(chosenKey)) {
+      return [chosenKey, ...list.filter((k) => k !== chosenKey)]
+    }
+    return list
+  }
+
   if (process.env.VITEST || list.length <= 1) return list
   const offset = roundRobinKeyOffset++ % list.length
   return [...list.slice(offset), ...list.slice(0, offset)]
@@ -247,11 +279,11 @@ export async function generateWithFallback(
         const result = process.env.VITEST
           ? await generatePromise
           : await Promise.race([
-              generatePromise,
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error(`Gemini model ${modelName} timed out after ${attemptTimeoutMs}ms`)), attemptTimeoutMs)
-              ),
-            ])
+            generatePromise,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`Gemini model ${modelName} timed out after ${attemptTimeoutMs}ms`)), attemptTimeoutMs)
+            ),
+          ])
         const response = await result.response
         const text = response.text()
         if (text) {
@@ -393,8 +425,8 @@ export function generateFallbackPrototypeHtml(params: {
   const safeCategory = escapeHtmlText(params.category || "Product")
   const safeDesc = escapeHtmlText(
     params.description ||
-      params.prompt?.slice(0, 180) ||
-      "Interactive multi-view workspace generated cleanly for rapid validation.",
+    params.prompt?.slice(0, 180) ||
+    "Interactive multi-view workspace generated cleanly for rapid validation.",
   )
   const safePrompt = escapeHtmlText((params.prompt || params.description || params.title).slice(0, 420))
 
