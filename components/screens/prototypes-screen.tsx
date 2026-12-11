@@ -1069,20 +1069,40 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                   </div>
                 )}
 
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-3 mt-auto">
+                <div className="pt-3 mt-auto">
                   {prototype.status === "Ready" && prototype.v0_url ? (
-                    <>
-                      <Button
-                        onClick={() => {
-                          console.log("View Prototype clicked for:", prototype.title, "URL:", prototype.v0_url)
-                          setWebBrowserUrl(prototype.v0_url!)
-                        }}
-                        className="flex-1 min-w-0 h-9 px-2.5 text-xs sm:text-sm whitespace-nowrap bg-white hover:bg-gray-50 text-gray-900 border border-gray-200 hover:border-gray-300"
-                      >
-                        <div className="hidden sm:block w-2 h-2 bg-red-600 rounded-full mr-1.5 shrink-0"></div>
-                        <Lightbulb className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 shrink-0" />
-                        <span className="truncate">View Prototype</span>
-                      </Button>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          onClick={() => {
+                            console.log("View Prototype clicked for:", prototype.title, "URL:", prototype.v0_url)
+                            setWebBrowserUrl(prototype.v0_url!)
+                          }}
+                          className="flex-1 min-w-0 h-9 px-3 text-xs sm:text-sm whitespace-nowrap bg-white hover:bg-gray-50 text-gray-900 border border-gray-200 hover:border-gray-300"
+                        >
+                          <Lightbulb className="w-4 h-4 mr-1.5 shrink-0 text-[#7A1216]" />
+                          <span>View Prototype</span>
+                        </Button>
+                        <Button
+                          onClick={() => handleRetryPrototype(prototype)}
+                          disabled={retryingId === prototype.id}
+                          variant="outline"
+                          size="icon"
+                          title="Regenerate Prototype with AI"
+                          className="h-9 w-9 border-gray-200 text-gray-600 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
+                        >
+                          <RefreshCw className={`w-4 h-4 ${retryingId === prototype.id ? "animate-spin" : ""}`} />
+                        </Button>
+                        <Button
+                          onClick={() => setSharePrototype(prototype)}
+                          variant="outline"
+                          size="icon"
+                          title="Share to Workspace"
+                          className="h-9 w-9 border-gray-200 text-gray-600 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
+                        >
+                          <FolderPlus className="w-4 h-4" />
+                        </Button>
+                      </div>
                       <Button
                         onClick={() =>
                           setV0ChatModal({
@@ -1094,48 +1114,28 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                           })
                         }
                         variant="outline"
-                        className="shrink-0 h-9 px-2.5 text-xs sm:text-sm whitespace-nowrap border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="w-full h-9 px-3 text-xs sm:text-sm whitespace-nowrap border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                       >
-                        <div className="hidden sm:block w-2 h-2 bg-yellow-500 rounded-full mr-1.5 shrink-0"></div>
                         <img
                           src="/assets/yve_splash_smile_1.svg"
                           alt="Ask Yve"
-                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 shrink-0"
+                          className="w-4 h-4 mr-1.5 shrink-0"
                         />
                         <span>Ask Yve</span>
                       </Button>
-                      <Button
-                        onClick={() => handleRetryPrototype(prototype)}
-                        disabled={retryingId === prototype.id}
-                        variant="outline"
-                        size="icon"
-                        title="Regenerate Prototype with AI"
-                        className="h-9 w-9 border-gray-200 text-gray-600 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
-                      >
-                        <RefreshCw className={`w-4 h-4 ${retryingId === prototype.id ? "animate-spin" : ""}`} />
-                      </Button>
-                      <Button
-                        onClick={() => setSharePrototype(prototype)}
-                        variant="outline"
-                        size="icon"
-                        title="Share to Workspace"
-                        className="h-9 w-9 border-gray-200 text-gray-600 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
-                      >
-                        <FolderPlus className="w-4 h-4" />
-                      </Button>
-                    </>
+                    </div>
                   ) : prototype.status === "Failed" ? (
                     <Button
                       onClick={() => handleRetryPrototype(prototype)}
                       disabled={retryingId === prototype.id}
                       variant="outline"
-                      className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+                      className="w-full border-red-200 text-red-600 hover:bg-red-50"
                     >
                       <RefreshCw className={`w-4 h-4 mr-2 ${retryingId === prototype.id ? "animate-spin" : ""}`} />
                       {retryingId === prototype.id ? "Retrying..." : "Retry Generation"}
                     </Button>
                   ) : (
-                    <Button disabled className="flex-1 bg-gray-300 text-gray-500 cursor-not-allowed">
+                    <Button disabled className="w-full bg-gray-300 text-gray-500 cursor-not-allowed">
                       <div className="w-2 h-2 bg-gray-400 rounded-full mr-2"></div>
                       <Lightbulb className="w-4 h-4 mr-2" />
                       {prototype.status === "Generating" ? "Generating..." : "Unavailable"}
