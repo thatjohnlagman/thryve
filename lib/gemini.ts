@@ -10,13 +10,14 @@ const ENV_MODEL = process.env.GEMINI_MODEL
 
 // Active Gemini models ordered by measured latency & reliability
 export const DEFAULT_GEMINI_MODEL =
-  ENV_MODEL && !STALLED_ENV_ALIASES.has(ENV_MODEL) ? ENV_MODEL : "gemini-3.5-flash-lite"
+  ENV_MODEL && !STALLED_ENV_ALIASES.has(ENV_MODEL) ? ENV_MODEL : "gemini-3-flash-preview"
 
 export const ACTIVE_GEMINI_MODELS = [
   DEFAULT_GEMINI_MODEL,
-  "gemini-flash-lite-latest",
-  "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
 ]
 
 // Short in-memory cooldown for failing/timed-out models and quota-limited keys
@@ -236,8 +237,8 @@ export async function generateWithFallback(
   }
   // Unique models to try in priority order
   const modelsToTry = getCandidateModels(config.preferredModel)
-  const timeoutMs = config.timeoutMs ?? ((config.maxOutputTokens ?? 8192) > 4096 ? 22_000 : 14_000)
-  const totalTimeoutMs = config.totalTimeoutMs ?? 42_000
+  const timeoutMs = config.timeoutMs ?? ((config.maxOutputTokens ?? 8192) > 4096 ? 26_000 : 14_000)
+  const totalTimeoutMs = config.totalTimeoutMs ?? 52_000
   const deadline = Date.now() + totalTimeoutMs
 
   let lastError: any = null
@@ -295,7 +296,10 @@ export async function generateWithFallback(
         lastError = err
         const msg = err instanceof Error ? err.message : String(err)
         if (isQuotaOrAuthError(err)) {
-          if (keysToTry.length > 1) exhaustedKeys.add(apiKey)
+          const isAuthFailure = /\b(?:401|403)\b|api key not valid|api_key_invalid/i.test(msg)
+          if (isAuthFailure && keysToTry.length > 1) {
+            exhaustedKeys.add(apiKey)
+          }
           markKeyQuotaExceeded(apiKey)
           console.warn(`[Gemini] API key #${keyIdx + 1} hit quota/auth limit on ${modelName}; rotating key...`)
           continue
@@ -593,7 +597,7 @@ Ensure all views, tabs, modal actions, and interactive widgets are fully coded a
       temperature: 0.6,
       maxOutputTokens: 16384,
       timeoutMs: 26_000,
-      totalTimeoutMs: 44_000,
+      totalTimeoutMs: 52_000,
     })
   } catch (err) {
     if (process.env.VITEST) {
@@ -656,8 +660,8 @@ Generate a complete, fully-functioning executive dashboard with 4 Chart.js chart
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
       temperature: 0.4,
       maxOutputTokens: 32768,
-      timeoutMs: 22_000,
-      totalTimeoutMs: 38_000,
+      timeoutMs: 26_000,
+      totalTimeoutMs: 52_000,
     })
 
     generatedHtml = generatedHtml

@@ -47,11 +47,7 @@ async function probeGeminiKey(apiKey: string): Promise<ProbeOutcome> {
   const maskedKey = maskApiKey(apiKey)
   const genAI = new GoogleGenerativeAI(apiKey)
   const probeModels = Array.from(
-    new Set(
-      [process.env.GEMINI_MODEL?.trim(), "gemini-3.5-flash-lite", "gemini-flash-lite-latest"].filter(
-        (m): m is string => Boolean(m),
-      ),
-    ),
+    new Set(["gemini-3-flash-preview", "gemini-3.1-flash-lite-preview", "gemini-3.5-flash-lite"]),
   )
 
   let lastErrorMessage = ""
@@ -59,11 +55,14 @@ async function probeGeminiKey(apiKey: string): Promise<ProbeOutcome> {
 
   for (const modelName of probeModels) {
     try {
-      const model = genAI.getGenerativeModel({ model: modelName })
+      const generationConfig: any = { maxOutputTokens: 8 }
+      if (modelName === "gemini-3-flash-preview") {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      }
+      const model = genAI.getGenerativeModel({ model: modelName, generationConfig })
       await withTimeout(
         model.generateContent({
           contents: [{ role: "user", parts: [{ text: "OK" }] }],
-          generationConfig: { maxOutputTokens: 8 },
         }),
         PROBE_TIMEOUT_MS,
       )
