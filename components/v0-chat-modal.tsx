@@ -46,6 +46,8 @@ interface V0ChatMessage {
   isStreaming?: boolean
   attachments?: FileAttachment[]
   has_code?: boolean
+  /** Set when the assistant output was cut off at the output token limit. */
+  truncated?: boolean
 }
 
 interface RevisionSummary {
@@ -413,6 +415,12 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
     } finally {
       setIsSending(false)
     }
+  }
+
+  const handleRetryEdit = () => {
+    if (isSending) return
+    const lastUser = [...messages].reverse().find((m) => m.role === "user")
+    if (lastUser) sendMessage(lastUser.content)
   }
 
   const handleRevertVersion = async (revision: RevisionSummary) => {
@@ -1068,6 +1076,19 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
                                       >
                                         <ExternalLink className="h-3 w-3 mr-1" />
                                         Tab
+                                      </Button>
+                                    )}
+                                    {message.role === "assistant" && message.truncated && (
+                                      <Button
+                                        onClick={handleRetryEdit}
+                                        disabled={isSending}
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 px-2 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                                        title="Continue edit"
+                                      >
+                                        <RotateCcw className="h-3 w-3 mr-1" />
+                                        Continue
                                       </Button>
                                     )}
                                   </div>

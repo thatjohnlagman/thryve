@@ -238,6 +238,8 @@ export async function generateWithFallback(
     preferredModel?: string
     timeoutMs?: number
     totalTimeoutMs?: number
+    /** Optional out-signal set to `true` when the winning response was cut by MAX_TOKENS. */
+    truncationSignal?: { truncated: boolean }
   } = {}
 ): Promise<string> {
   const keysToTry = getHealthyGeminiApiKeys()
@@ -296,7 +298,10 @@ export async function generateWithFallback(
           ])
         const response = await result.response
         const text = response.text()
+        const truncated =
+          response.candidates?.[0]?.finishReason === "MAX_TOKENS"
         if (text) {
+          if (config.truncationSignal) config.truncationSignal.truncated = truncated
           const idx = getGeminiApiKeys().indexOf(apiKey)
           if (idx !== -1) lastGeminiActiveSlotIndex = idx
           return text

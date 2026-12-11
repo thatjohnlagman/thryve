@@ -46,6 +46,9 @@ import {
 const ok =
   (text: string) =>
     async () => ({ response: { text: () => text } })
+const okWithReason =
+  (text: string, finishReason: string) =>
+    async () => ({ response: { text: () => text, candidates: [{ finishReason }] } })
 const fail =
   (message = "model unavailable") =>
     async () => {
@@ -121,6 +124,24 @@ describe("generateWithFallback", () => {
     state.fallback = ok("non-empty")
 
     await expect(generateWithFallback("hi")).resolves.toBe("non-empty")
+  })
+
+  it("signals truncation via truncationSignal when the model hits MAX_TOKENS", async () => {
+    const sig: { truncated: boolean } = { truncated: false }
+    state.fallback = okWithReason("<html>cut off", "MAX_TOKENS")
+
+    await generateWithFallback("hi", undefined, { truncationSignal: sig })
+
+    expect(sig.truncated).toBe(true)
+  })
+
+  it("does not signal truncation when the model finishes normally", async () => {
+    const sig: { truncated: boolean } = { truncated: false }
+    state.fallback = okWithReason("<html>complete</html>", "STOP")
+
+    await generateWithFallback("hi", undefined, { truncationSignal: sig })
+
+    expect(sig.truncated).toBe(false)
   })
 
   it("throws the last error when every model fails", async () => {

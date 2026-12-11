@@ -23,6 +23,8 @@ export interface PrototypeChatMessage {
   revisionId?: string
   version?: number
   codeUpdated?: boolean
+  /** Set when the assistant output was cut off at the output token limit. */
+  truncated?: boolean
 }
 
 export interface PrototypeRevision {
