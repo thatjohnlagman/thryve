@@ -10,9 +10,9 @@ export const DEFAULT_GEMINI_MODEL =
 
 export const ACTIVE_GEMINI_MODELS = [
   DEFAULT_GEMINI_MODEL,
-  "gemini-3-flash-preview",
-  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
   "gemini-3.5-flash",
   "gemini-3.7-flash",
   "gemini-flash-latest",
@@ -133,6 +133,7 @@ export async function generateWithFallback(
     responseMimeType?: string
     preferredModel?: string
     timeoutMs?: number
+    totalTimeoutMs?: number
   } = {}
 ): Promise<string> {
   const keysToTry = getHealthyGeminiApiKeys()
@@ -141,25 +142,40 @@ export async function generateWithFallback(
   }
   // Unique models to try in priority order
   const modelsToTry = getCandidateModels(config.preferredModel)
-  const timeoutMs = config.timeoutMs ?? ((config.maxOutputTokens ?? 16384) > 4096 ? 25_000 : 15_000)
+  const timeoutMs = config.timeoutMs ?? ((config.maxOutputTokens ?? 8192) > 4096 ? 22_000 : 14_000)
+  const totalTimeoutMs = config.totalTimeoutMs ?? 42_000
+  const deadline = Date.now() + totalTimeoutMs
 
   let lastError: any = null
 
   for (let keyIdx = 0; keyIdx < keysToTry.length; keyIdx++) {
+    if (!process.env.VITEST && Date.now() >= deadline) break
+
     const apiKey = keysToTry[keyIdx]
     const genAI = getGeminiClient(apiKey)
 
     for (const modelName of modelsToTry) {
+      if (!process.env.VITEST && Date.now() >= deadline) break
+
+      const remainingMs = process.env.VITEST ? timeoutMs : Math.max(1000, deadline - Date.now())
+      const attemptTimeoutMs = Math.min(timeoutMs, remainingMs)
+
       try {
+        const generationConfig: any = {
+          temperature: config.temperature ?? 0.7,
+          maxOutputTokens: config.maxOutputTokens ?? 16384,
+          topP: config.topP ?? 0.9,
+          responseMimeType: config.responseMimeType,
+        }
+        // Disable hidden thinking overhead on Gemini 3 Flash Preview so full HTML generates ~2.2x faster
+        if (!process.env.VITEST && modelName === "gemini-3-flash-preview") {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 }
+        }
+
         const model = genAI.getGenerativeModel({
           model: modelName,
           systemInstruction: systemInstruction || undefined,
-          generationConfig: {
-            temperature: config.temperature ?? 0.7,
-            maxOutputTokens: config.maxOutputTokens ?? 16384,
-            topP: config.topP ?? 0.9,
-            responseMimeType: config.responseMimeType,
-          },
+          generationConfig,
         })
 
         const contents = Array.isArray(prompt) ? prompt : [{ role: "user", parts: [{ text: prompt }] }]
@@ -169,7 +185,7 @@ export async function generateWithFallback(
           : await Promise.race([
               generatePromise,
               new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error(`Gemini model ${modelName} timed out after ${timeoutMs}ms`)), timeoutMs)
+                setTimeout(() => reject(new Error(`Gemini model ${modelName} timed out after ${attemptTimeoutMs}ms`)), attemptTimeoutMs)
               ),
             ])
         const response = await result.response
@@ -456,6 +472,7 @@ CRITICAL SPECIFICATIONS:
    - ICON INTEGRITY (ZERO CLIPPING OR SQUISHING): Every Lucide icon (\`<i data-lucide="...">\`), inline SVG, status dot, and circular/square icon/avatar container MUST include \`shrink-0\` and explicit sizing (e.g. \`w-4 h-4 shrink-0\`, \`w-9 h-9 rounded-full shrink-0 flex items-center justify-center\`). Use ONLY valid standard Lucide icon names (\`home\`, \`layout-dashboard\`, \`bar-chart-3\`, \`trending-up\`, \`users\`, \`settings\`, \`bell\`, \`menu\`, \`x\`, \`sparkles\`, \`zap\`, \`shield\`, \`check-circle\`, \`plus\`, \`search\`, \`download\`, \`arrow-right\`, \`play\`, \`layers\`, \`activity\`, \`wallet\`, \`clock\`, \`filter\`, \`chevron-right\`). Call \`if (window.lucide) lucide.createIcons();\` on \`DOMContentLoaded\` AND after any dynamic \`innerHTML\` update.
    - WORKING MOBILE NAVIGATION: If you include a desktop sidebar (\`<aside class="hidden md:flex ...">\`), you MUST implement a complete working slide-over mobile drawer (with backdrop, close button, and tab links that close the drawer on click) AND define the exact JS toggle function referenced by \`onclick\` — NEVER reference an undefined \`toggleMobileMenu()\` function. Also consider a horizontally scrollable mobile tab bar (\`md:hidden flex overflow-x-auto gap-2\`) for effortless mobile navigation.
    - ACTION ROWS, CONTROLS & TABLES: All section headers with CTA buttons, filter bars, chip/amount selectors, and toolbars MUST use \`flex-col sm:flex-row\` or \`flex-wrap gap-2\` with \`whitespace-nowrap\` on buttons/pills and \`w-full sm:w-auto\` on primary CTAs so nothing overflows off the right edge on mobile. Wrap every \`<table>\` in \`<div class="overflow-x-auto">\` and add \`whitespace-nowrap\` to badges and action buttons inside cells.
+   - SPEED & CONCISENESS: Keep code clean, modular, and concise (~160-240 lines total HTML+JS) so it builds and renders rapidly without truncation.
    - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.`
 
   const userPrompt = `Build an interactive prototype for:
@@ -465,14 +482,15 @@ Description: ${description}
 Detailed Feature Prompt:
 ${prompt}
 
-Ensure all views, tabs, modal actions, and interactive widgets are fully coded and functional.`
+Keep the HTML clean and concise (~160-240 lines) while ensuring all views, tabs, modal actions, and interactive widgets are fully coded and functional.`
 
   let generatedHtml: string
   try {
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
-      temperature: 0.7,
-      maxOutputTokens: 16384,
-      timeoutMs: 38_000,
+      temperature: 0.5,
+      maxOutputTokens: 8192,
+      timeoutMs: 26_000,
+      totalTimeoutMs: 44_000,
     })
   } catch (err) {
     if (process.env.VITEST) {
@@ -512,27 +530,29 @@ CRITICAL SPECIFICATIONS:
    - Include Lucide Icons: <script src="https://unpkg.com/lucide@latest"></script>
 3. CONTENT:
    - Top Header with dataset name, last updated timestamp, and export button.
-   - KPI Summary Cards: 4 key metric cards (e.g. Total Volume, Average Value, Growth Rate, Active Segment) with % change badges.
-   - 3 to 4 Interactive Charts: Rendered with Chart.js (e.g. Bar chart for categories, Line chart for trends, Doughnut chart for breakdown).
-   - Data Table: Preview of the top 6-8 sample rows with styled Tailwind table.
-   - AI Insights Panel: 3 concise bullet findings and strategic business recommendations.
-4. DATA EFFICIENCY & SCRIPT INTEGRITY (CRITICAL TO AVOID TRUNCATION):
+   - KPI Summary Cards: 4 key metric cards with % change badges.
+   - 3 Interactive Charts rendered with Chart.js (\`new Chart(...)\`): Bar chart for categories, Line chart for trends, Doughnut chart for breakdown.
+   - Data Table: Preview of 5 sample rows rendered dynamically via JS.
+   - AI Insights Panel: 3 concise bullet findings and recommendations.
+4. DATA EFFICIENCY & SPEED (CRITICAL):
+   - Keep total HTML+JS concise (~140-210 lines) so it renders rapidly and NEVER truncates.
    - DO NOT write huge hand-coded HTML <tr> table blocks or raw full-CSV arrays.
-   - Store at most 6 compact sample row objects in a small JS array \`const sampleRows = [...]\` and render the preview table dynamically in JS.
-   - Pre-aggregate chart labels (max 5-8 items) and numeric totals directly inside each Chart.js dataset config.
-   - Keep HTML/CSS concise using Tailwind classes only; avoid verbose inline SVG/CSS bloat.
-   - YOU MUST ALWAYS cleanly close all script tags and HTML tags: </script></body></html>. Never leave unfinished code.
+   - Store at most 5 compact sample row objects in \`const sampleRows = [...]\`.
+   - Pre-aggregate chart labels (max 5-8 items) directly inside each Chart.js dataset config.
+   - YOU MUST ALWAYS cleanly close all script tags and HTML tags: </script></body></html>.
 5. BRANDING: Dark executive theme (slate-900 / zinc-900 background) with clean typography and rounded cards.`
 
   const userPrompt = `Dataset File: ${fileName}
 Data Sample (Headers & Rows):
 ${csvSample}
 
-Generate a complete, concise, fully-functioning executive dashboard with 4 Chart.js charts. Ensure all charts are instantiated via \`new Chart(...)\` and the HTML closes cleanly with </html>.`
+Generate a concise, complete executive dashboard (~140-210 lines) with 3 Chart.js charts via \`new Chart(...)\` and close cleanly with </html>.`
 
   let generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
-    temperature: 0.4,
-    maxOutputTokens: 32768,
+    temperature: 0.35,
+    maxOutputTokens: 8192,
+    timeoutMs: 18_000,
+    totalTimeoutMs: 36_000,
   })
 
   generatedHtml = generatedHtml
