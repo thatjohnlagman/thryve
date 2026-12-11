@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from "@google/generative-ai"
+import { generateFallbackDashboardHtml } from "@/lib/dashboard-fallback"
 
 // Known overloaded/stalled aliases that hang before failing; demoted or skipped
 const STALLED_ENV_ALIASES = new Set(["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"])
@@ -13,16 +14,14 @@ export const ACTIVE_GEMINI_MODELS = [
   "gemini-flash-lite-latest",
   "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
-  "gemini-3.5-flash",
-  "gemini-3.7-flash",
-  "gemini-flash-latest",
 ]
 
 // Short in-memory cooldown for failing/timed-out models and quota-limited keys
-const MODEL_COOLDOWN_MS = 120_000
+const MODEL_COOLDOWN_MS = 20_000
 const KEY_QUOTA_COOLDOWN_MS = 300_000
 const unhealthyUntil = new Map<string, number>()
 const keyQuotaUntil = new Map<string, number>()
+let roundRobinKeyOffset = 0
 
 function isModelInCooldown(modelName: string): boolean {
   if (process.env.VITEST) return false
@@ -99,7 +98,10 @@ export function getGeminiApiKeys(): string[] {
 export function getHealthyGeminiApiKeys(): string[] {
   const all = getGeminiApiKeys()
   const healthy = all.filter((k) => !isKeyInCooldown(k))
-  return healthy.length > 0 ? healthy : all
+  const list = healthy.length > 0 ? healthy : all
+  if (process.env.VITEST || list.length <= 1) return list
+  const offset = roundRobinKeyOffset++ % list.length
+  return [...list.slice(offset), ...list.slice(0, offset)]
 }
 
 /**
@@ -109,7 +111,9 @@ export function getCandidateModels(preferredModel?: string): string[] {
   const validPreferred = preferredModel && !STALLED_ENV_ALIASES.has(preferredModel) ? preferredModel : undefined
   const base = Array.from(new Set((validPreferred ? [validPreferred, ...ACTIVE_GEMINI_MODELS] : ACTIVE_GEMINI_MODELS).filter(Boolean)))
   const healthy = base.filter((m) => !isModelInCooldown(m))
-  return healthy.length > 0 ? healthy : base
+  const cooled = base.filter((m) => isModelInCooldown(m))
+  // Keep cooled models at the tail so transient 503s never leave only slow/legacy models
+  return [...healthy, ...cooled]
 }
 
 export function getGeminiClient(explicitApiKey?: string): GoogleGenerativeAI {
@@ -147,16 +151,19 @@ export async function generateWithFallback(
   const deadline = Date.now() + totalTimeoutMs
 
   let lastError: any = null
+  const exhaustedKeys = new Set<string>()
 
-  for (let keyIdx = 0; keyIdx < keysToTry.length; keyIdx++) {
+  // Model-outer, key-inner rotation: try fastest models across healthy keys before slower fallback models
+  for (const modelName of modelsToTry) {
     if (!process.env.VITEST && Date.now() >= deadline) break
 
-    const apiKey = keysToTry[keyIdx]
-    const genAI = getGeminiClient(apiKey)
-
-    for (const modelName of modelsToTry) {
+    for (let keyIdx = 0; keyIdx < keysToTry.length; keyIdx++) {
       if (!process.env.VITEST && Date.now() >= deadline) break
 
+      const apiKey = keysToTry[keyIdx]
+      if (exhaustedKeys.has(apiKey)) continue
+
+      const genAI = getGeminiClient(apiKey)
       const remainingMs = process.env.VITEST ? timeoutMs : Math.max(1000, deadline - Date.now())
       const attemptTimeoutMs = Math.min(timeoutMs, remainingMs)
 
@@ -167,7 +174,6 @@ export async function generateWithFallback(
           topP: config.topP ?? 0.9,
           responseMimeType: config.responseMimeType,
         }
-        // Disable hidden thinking overhead on Gemini 3 Flash Preview so full HTML generates ~2.2x faster
         if (!process.env.VITEST && modelName === "gemini-3-flash-preview") {
           generationConfig.thinkingConfig = { thinkingBudget: 0 }
         }
@@ -193,15 +199,19 @@ export async function generateWithFallback(
         if (text) return text
       } catch (err: any) {
         lastError = err
+        const msg = err instanceof Error ? err.message : String(err)
         if (isQuotaOrAuthError(err)) {
+          if (keysToTry.length > 1) exhaustedKeys.add(apiKey)
           markKeyQuotaExceeded(apiKey)
-          if (keyIdx < keysToTry.length - 1) {
-            console.warn(`[Gemini] API key #${keyIdx + 1} hit quota/auth limit on ${modelName}; rotating key...`)
-            break
-          }
+          console.warn(`[Gemini] API key #${keyIdx + 1} hit quota/auth limit on ${modelName}; rotating key...`)
+          continue
         }
         markModelUnhealthy(modelName)
-        console.warn(`[Gemini] Attempt with model ${modelName} (key #${keyIdx + 1}) failed:`, err?.message || err)
+        console.warn(`[Gemini] Attempt with model ${modelName} (key #${keyIdx + 1}) failed:`, msg)
+        // 503 overload and timeouts are model-level issues; move straight to the next model instead of retrying all keys on a stalled model
+        if (/\b503\b|service unavailable|high demand|timed out/i.test(msg)) {
+          break
+        }
       }
     }
   }
@@ -472,7 +482,6 @@ CRITICAL SPECIFICATIONS:
    - ICON INTEGRITY (ZERO CLIPPING OR SQUISHING): Every Lucide icon (\`<i data-lucide="...">\`), inline SVG, status dot, and circular/square icon/avatar container MUST include \`shrink-0\` and explicit sizing (e.g. \`w-4 h-4 shrink-0\`, \`w-9 h-9 rounded-full shrink-0 flex items-center justify-center\`). Use ONLY valid standard Lucide icon names (\`home\`, \`layout-dashboard\`, \`bar-chart-3\`, \`trending-up\`, \`users\`, \`settings\`, \`bell\`, \`menu\`, \`x\`, \`sparkles\`, \`zap\`, \`shield\`, \`check-circle\`, \`plus\`, \`search\`, \`download\`, \`arrow-right\`, \`play\`, \`layers\`, \`activity\`, \`wallet\`, \`clock\`, \`filter\`, \`chevron-right\`). Call \`if (window.lucide) lucide.createIcons();\` on \`DOMContentLoaded\` AND after any dynamic \`innerHTML\` update.
    - WORKING MOBILE NAVIGATION: If you include a desktop sidebar (\`<aside class="hidden md:flex ...">\`), you MUST implement a complete working slide-over mobile drawer (with backdrop, close button, and tab links that close the drawer on click) AND define the exact JS toggle function referenced by \`onclick\` — NEVER reference an undefined \`toggleMobileMenu()\` function. Also consider a horizontally scrollable mobile tab bar (\`md:hidden flex overflow-x-auto gap-2\`) for effortless mobile navigation.
    - ACTION ROWS, CONTROLS & TABLES: All section headers with CTA buttons, filter bars, chip/amount selectors, and toolbars MUST use \`flex-col sm:flex-row\` or \`flex-wrap gap-2\` with \`whitespace-nowrap\` on buttons/pills and \`w-full sm:w-auto\` on primary CTAs so nothing overflows off the right edge on mobile. Wrap every \`<table>\` in \`<div class="overflow-x-auto">\` and add \`whitespace-nowrap\` to badges and action buttons inside cells.
-   - SPEED & CONCISENESS: Keep code clean, modular, and concise (~160-240 lines total HTML+JS) so it builds and renders rapidly without truncation.
    - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.`
 
   const userPrompt = `Build an interactive prototype for:
@@ -482,13 +491,13 @@ Description: ${description}
 Detailed Feature Prompt:
 ${prompt}
 
-Keep the HTML clean and concise (~160-240 lines) while ensuring all views, tabs, modal actions, and interactive widgets are fully coded and functional.`
+Ensure all views, tabs, modal actions, and interactive widgets are fully coded and cleanly closed with </script></body></html>.`
 
   let generatedHtml: string
   try {
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
-      temperature: 0.5,
-      maxOutputTokens: 8192,
+      temperature: 0.6,
+      maxOutputTokens: 16384,
       timeoutMs: 26_000,
       totalTimeoutMs: 44_000,
     })
@@ -531,46 +540,59 @@ CRITICAL SPECIFICATIONS:
 3. CONTENT:
    - Top Header with dataset name, last updated timestamp, and export button.
    - KPI Summary Cards: 4 key metric cards with % change badges.
-   - 3 Interactive Charts rendered with Chart.js (\`new Chart(...)\`): Bar chart for categories, Line chart for trends, Doughnut chart for breakdown.
-   - Data Table: Preview of 5 sample rows rendered dynamically via JS.
-   - AI Insights Panel: 3 concise bullet findings and recommendations.
-4. DATA EFFICIENCY & SPEED (CRITICAL):
-   - Keep total HTML+JS concise (~140-210 lines) so it renders rapidly and NEVER truncates.
+   - 3 to 4 Interactive Charts: Rendered with Chart.js (\`new Chart(...)\`) for categories, trends, and breakdown.
+   - Data Table: Preview of the top 6-8 sample rows with styled Tailwind table.
+   - AI Insights Panel: 3 concise bullet findings and strategic business recommendations.
+4. DATA EFFICIENCY & SCRIPT INTEGRITY (CRITICAL TO AVOID TRUNCATION):
    - DO NOT write huge hand-coded HTML <tr> table blocks or raw full-CSV arrays.
-   - Store at most 5 compact sample row objects in \`const sampleRows = [...]\`.
+   - Store at most 6 compact sample row objects in \`const sampleRows = [...]\` and render the preview table dynamically in JS.
    - Pre-aggregate chart labels (max 5-8 items) directly inside each Chart.js dataset config.
-   - YOU MUST ALWAYS cleanly close all script tags and HTML tags: </script></body></html>.
+   - Keep HTML/CSS modular with Tailwind utility classes and avoid verbose inline SVG/CSS bloat.
+   - YOU MUST ALWAYS cleanly close all script tags and HTML tags: </script></body></html>. Never leave unfinished code.
 5. BRANDING: Dark executive theme (slate-900 / zinc-900 background) with clean typography and rounded cards.`
 
   const userPrompt = `Dataset File: ${fileName}
 Data Sample (Headers & Rows):
 ${csvSample}
 
-Generate a concise, complete executive dashboard (~140-210 lines) with 3 Chart.js charts via \`new Chart(...)\` and close cleanly with </html>.`
+Generate a complete, fully-functioning executive dashboard with 4 Chart.js charts via \`new Chart(...)\` and close cleanly with </html>.`
 
-  let generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
-    temperature: 0.35,
-    maxOutputTokens: 8192,
-    timeoutMs: 18_000,
-    totalTimeoutMs: 36_000,
-  })
+  let generatedHtml: string
+  try {
+    generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
+      temperature: 0.4,
+      maxOutputTokens: 32768,
+      timeoutMs: 22_000,
+      totalTimeoutMs: 38_000,
+    })
 
-  generatedHtml = generatedHtml
-    .replace(/^```html\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim()
+    generatedHtml = generatedHtml
+      .replace(/^```html\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim()
 
-  // Validate that the generated HTML is complete and valid
-  const isComplete =
-    generatedHtml.includes("</html>") &&
-    generatedHtml.includes("</script>") &&
-    generatedHtml.includes("new Chart")
+    // Validate that the generated HTML is complete and valid
+    const isComplete =
+      generatedHtml.includes("</html>") &&
+      generatedHtml.includes("</script>") &&
+      generatedHtml.includes("new Chart")
 
-  if (!isComplete) {
-    throw new Error(
-      `Gemini dashboard output was truncated or incomplete (includes </html>: ${generatedHtml.includes("</html>")}, includes new Chart: ${generatedHtml.includes("new Chart")})`
-    )
+    if (!isComplete) {
+      throw new Error(
+        `Gemini dashboard output was truncated or incomplete (includes </html>: ${generatedHtml.includes("</html>")}, includes new Chart: ${generatedHtml.includes("new Chart")})`
+      )
+    }
+  } catch (err) {
+    if (process.env.VITEST) {
+      throw err
+    }
+    console.warn("[Gemini] All live models/keys unavailable for dashboard UI; serving structured fallback:", err)
+    return {
+      html: generateFallbackDashboardHtml(fileName, csvSample),
+      chartsCount: 2,
+      summary: `Structured Executive Dashboard generated for ${fileName}`,
+    }
   }
 
   return {
