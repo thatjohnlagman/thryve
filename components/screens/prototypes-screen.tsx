@@ -5,8 +5,6 @@ import {
   Lightbulb,
   Calendar,
   Clock,
-  Bell,
-  User,
   Eye,
   Search,
   ArrowUpDown,
@@ -829,25 +827,7 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
           />
         </div>
 
-        {/* Right Action Icons: Notification Bell & Profile Avatar */}
-        <div className="w-20 sm:w-24 flex items-center justify-end gap-2.5 sm:gap-3">
-          <button
-            type="button"
-            className="p-1.5 sm:p-2 text-slate-900 hover:text-red-600 hover:bg-slate-100 rounded-full transition-colors relative"
-            aria-label="Notifications"
-          >
-            <Bell className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2]" />
-          </button>
-          <button
-            type="button"
-            className="p-0.5 text-slate-900 hover:ring-2 hover:ring-red-400 rounded-full transition-all"
-            aria-label="User Profile"
-          >
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-slate-900 flex items-center justify-center bg-transparent">
-              <User className="w-4 h-4 sm:w-5 sm:h-5 text-slate-900 stroke-[2.2]" />
-            </div>
-          </button>
-        </div>
+        <div className="w-20 sm:w-24" aria-hidden="true"></div>
       </div>
 
       <div className="px-4 lg:pl-8 xl:pl-12 pb-28 lg:pb-10 relative z-10">
