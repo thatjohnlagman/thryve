@@ -83,18 +83,33 @@ export async function GET() {
     }
 
     const queries = [
-      "AI agents autonomous workflows product innovation technology 2025 OR 2026",
-      "fintech digital banking open finance payments innovation 2025 OR 2026",
-      "generative AI data analytics SaaS product development news",
-      "site:business.inquirer.net technology fintech business Philippines 2025 OR 2026",
-      "site:bworldonline.com technology finance innovation Philippines",
+      "AI agents autonomous workflows product innovation technology",
+      "fintech digital banking open finance payments innovation",
+      "generative AI data analytics SaaS product development",
+      "Philippines technology fintech banking innovation",
+      "enterprise AI automation software trends",
     ]
 
     console.log("[/api/news] Querying live news with Tavily Search API...")
-    const tavilyResults = await conductTavilySearch(queries, {
+    let tavilyResults = await conductTavilySearch(queries, {
       perQueryMaxResults: 4,
       totalCharsLimit: 14000,
+      topic: "news",
     })
+
+    // Fallback to general Tavily search if news-only index returns empty
+    if (tavilyResults.sources.length === 0) {
+      tavilyResults = await conductTavilySearch(queries, {
+        perQueryMaxResults: 4,
+        totalCharsLimit: 14000,
+        topic: "general",
+      })
+    }
+
+    // Final free RSS fallback (outside unit tests) so Refresh always returns dated live news
+    if (tavilyResults.sources.length === 0 && !process.env.VITEST) {
+      tavilyResults = await fetchGoogleNewsRssArticles(queries.slice(0, 3))
+    }
 
     console.log("[/api/news] Tavily returned authentic sources:", tavilyResults.sources.length)
 
@@ -208,15 +223,14 @@ Return ONLY the raw JSON array without markdown formatting.`
 
 async function conductTavilySearch(
   queries: string[],
-  opts?: { perQueryMaxResults?: number; totalCharsLimit?: number }
+  opts?: { perQueryMaxResults?: number; totalCharsLimit?: number; topic?: "news" | "general" }
 ): Promise<{ articles: Array<{ title: string; url: string; snippet: string; publishedDate: string }>; sources: string[] }> {
   const perQueryMaxResults = opts?.perQueryMaxResults ?? 4
   const totalCharsLimit = opts?.totalCharsLimit ?? 14000
 
   const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
     searchDepth: "advanced",
-    topic: "news",
-    days: 30,
+    topic: opts?.topic ?? "news",
     maxResults: perQueryMaxResults,
     includeAnswer: false,
     includeRawContent: false,
@@ -252,6 +266,71 @@ async function conductTavilySearch(
       if (totalChars >= totalCharsLimit) break
     }
     if (totalChars >= totalCharsLimit) break
+  }
+
+  return { articles, sources }
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim()
+}
+
+async function fetchGoogleNewsRssArticles(
+  queries: string[],
+): Promise<{ articles: Array<{ title: string; url: string; snippet: string; publishedDate: string }>; sources: string[] }> {
+  const articles: Array<{ title: string; url: string; snippet: string; publishedDate: string }> = []
+  const sources: string[] = []
+  const seenUrls = new Set<string>()
+
+  for (const q of queries) {
+    try {
+      const res = await fetch(
+        `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`,
+        { signal: AbortSignal.timeout(5000) },
+      )
+      if (!res.ok) continue
+      const xml = await res.text()
+      const itemRegex = /<item>([\s\S]*?)<\/item>/gi
+      let match: RegExpExecArray | null
+      let countForQuery = 0
+      while ((match = itemRegex.exec(xml)) !== null && countForQuery < 4) {
+        const block = match[1]
+        const rawTitle = decodeXmlEntities(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "")
+        const url = decodeXmlEntities(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "")
+        const pubDateRaw = decodeXmlEntities(block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "")
+        const sourceName = decodeXmlEntities(block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || "")
+
+        if (!url || !/^https?:\/\//i.test(url) || seenUrls.has(url)) continue
+        seenUrls.add(url)
+
+        let publishedDate = ""
+        if (pubDateRaw) {
+          const parsed = new Date(pubDateRaw)
+          if (!isNaN(parsed.getTime())) {
+            publishedDate = parsed.toISOString().slice(0, 10)
+          }
+        }
+
+        const cleanTitle = sourceName ? rawTitle.replace(new RegExp(`\\s*-\\s*${sourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "").trim() : rawTitle
+        sources.push(url)
+        articles.push({
+          title: cleanTitle || rawTitle,
+          url,
+          snippet: sourceName ? `Reported by ${sourceName}: ${cleanTitle}` : cleanTitle,
+          publishedDate,
+        })
+        countForQuery++
+      }
+    } catch {
+      // Ignore individual RSS errors
+    }
   }
 
   return { articles, sources }

@@ -7,19 +7,52 @@ import { normalizeDetailedResearch } from "@/lib/trend-research"
 
 export const maxDuration = 60
 
+export interface SourceDetail {
+  url: string
+  title: string
+  publisher: string
+  snippet?: string
+}
+
 interface ResearchResponse {
   detailed_research: ReturnType<typeof normalizeDetailedResearch>
   prototype_prompt: string
   sources: string[]
+  sourceDetails?: SourceDetail[]
 }
 
-async function searchTavily(queries: string[]): Promise<{ text: string; sources: string[] }> {
+function derivePublisherFromUrl(url: string): string {
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "")
+    if (hostname.includes("news.google.com")) return "Google News"
+    if (hostname.includes("vertexaisearch.cloud.google.com")) return "Web Reference"
+    const parts = hostname.split(".")
+    const main = parts.length >= 2 ? parts[parts.length - 2] : hostname
+    return main.charAt(0).toUpperCase() + main.slice(1)
+  } catch {
+    return "External Source"
+  }
+}
+
+function decodeXml(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim()
+}
+
+async function searchTavily(queries: string[]): Promise<{ text: string; sources: string[]; sourceDetails: SourceDetail[] }> {
   const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
     searchDepth: "advanced",
     maxResults: 5,
   })
   const snippets: string[] = []
   const sources: string[] = []
+  const sourceDetails: SourceDetail[] = []
   const seen = new Set<string>()
 
   for (const r of results) {
@@ -30,25 +63,31 @@ async function searchTavily(queries: string[]): Promise<{ text: string; sources:
         sources.push(url)
         const title = (item.title || "").trim()
         const content = (item.content || item.snippet || "").trim().slice(0, 500)
+        sourceDetails.push({
+          url,
+          title: title || derivePublisherFromUrl(url),
+          publisher: derivePublisherFromUrl(url),
+          snippet: content.slice(0, 140),
+        })
         snippets.push(`Source: ${title} (${url})\n${content}`)
       }
     }
   }
 
-  return { text: snippets.join("\n\n").slice(0, 10000), sources }
+  return { text: snippets.join("\n\n").slice(0, 10000), sources, sourceDetails }
 }
 
-async function fetchFreeWebSources(title: string, category: string): Promise<string[]> {
+async function fetchFreeWebSources(title: string, category: string): Promise<SourceDetail[]> {
   if (process.env.VITEST) return []
   const query = `${title} ${category}`.trim()
-  const urls: string[] = []
+  const details: SourceDetail[] = []
   const seen = new Set<string>()
 
-  const addUrl = (raw: string) => {
-    const clean = raw.trim()
-    if (/^https?:\/\//i.test(clean) && !seen.has(clean)) {
-      seen.add(clean)
-      urls.push(clean)
+  const addDetail = (item: SourceDetail) => {
+    const cleanUrl = item.url.trim()
+    if (/^https?:\/\//i.test(cleanUrl) && !seen.has(cleanUrl)) {
+      seen.add(cleanUrl)
+      details.push({ ...item, url: cleanUrl })
     }
   }
 
@@ -59,17 +98,31 @@ async function fetchFreeWebSources(title: string, category: string): Promise<str
     )
     if (rssRes.ok) {
       const xml = await rssRes.text()
-      const itemRegex = /<item>[\s\S]*?<link>([^<]+)<\/link>[\s\S]*?<\/item>/gi
+      const itemRegex = /<item>([\s\S]*?)<\/item>/gi
       let match: RegExpExecArray | null
-      while ((match = itemRegex.exec(xml)) !== null && urls.length < 4) {
-        addUrl(match[1])
+      while ((match = itemRegex.exec(xml)) !== null && details.length < 4) {
+        const block = match[1]
+        const rawTitle = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "")
+        const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "")
+        const sourceTag = decodeXml(block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || "")
+        const sourceUrl = block.match(/<source[^>]*url=["']([^"']+)["']/i)?.[1] || ""
+        const publisher = sourceTag || (sourceUrl ? derivePublisherFromUrl(sourceUrl) : "News Article")
+        const cleanTitle = sourceTag
+          ? rawTitle.replace(new RegExp(`\\s*-\\s*${sourceTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "").trim()
+          : rawTitle
+
+        addDetail({
+          url: link,
+          title: cleanTitle || rawTitle || publisher,
+          publisher,
+        })
       }
     }
   } catch {
     // Ignore RSS network errors
   }
 
-  if (urls.length < 3) {
+  if (details.length < 3) {
     try {
       const wikiRes = await fetch(
         `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(title)}&limit=4&namespace=0&format=json`,
@@ -77,10 +130,17 @@ async function fetchFreeWebSources(title: string, category: string): Promise<str
       )
       if (wikiRes.ok) {
         const data = await wikiRes.json()
-        if (Array.isArray(data?.[3])) {
-          for (const wikiUrl of data[3]) {
-            if (typeof wikiUrl === "string") addUrl(wikiUrl)
-            if (urls.length >= 5) break
+        const titles: string[] = Array.isArray(data?.[1]) ? data[1] : []
+        const descs: string[] = Array.isArray(data?.[2]) ? data[2] : []
+        const urls: string[] = Array.isArray(data?.[3]) ? data[3] : []
+        for (let i = 0; i < urls.length && details.length < 5; i++) {
+          if (typeof urls[i] === "string") {
+            addDetail({
+              url: urls[i],
+              title: titles[i] || title,
+              publisher: "Wikipedia",
+              snippet: descs[i] || "",
+            })
           }
         }
       }
@@ -89,7 +149,7 @@ async function fetchFreeWebSources(title: string, category: string): Promise<str
     }
   }
 
-  return urls.slice(0, 6)
+  return details.slice(0, 6)
 }
 
 export async function POST(request: NextRequest) {
@@ -114,31 +174,40 @@ export async function POST(request: NextRequest) {
       const rawTitle = sanitizeString(body.title, { maxLength: 300 })
       const rawCategory = sanitizeString(body.category, { maxLength: 120 }) || "Technology"
       if (!rawTitle) {
-        return NextResponse.json({ sources: [] })
+        return NextResponse.json({ sources: [], sourceDetails: [] })
       }
-      let hydratedSources: string[] = []
+      let hydratedDetails: SourceDetail[] = []
       if (tavilyKeys.length > 0) {
         const tavilyData = await searchTavily([`${rawTitle} ${rawCategory} market report analysis`])
-        hydratedSources = tavilyData.sources.slice(0, 6)
+        hydratedDetails = tavilyData.sourceDetails.slice(0, 6)
       }
-      if (hydratedSources.length === 0 && typeof searchWithGoogleGrounding === "function") {
+      if (hydratedDetails.length === 0 && typeof searchWithGoogleGrounding === "function") {
         try {
           const grounding = await searchWithGoogleGrounding(
             `Find authoritative market research articles and reports for "${rawTitle}" (${rawCategory}).`,
           )
-          hydratedSources = Array.from(
-            new Set(
-              (grounding.sources || [])
-                .map((s) => (s?.url || "").trim())
-                .filter((u) => /^https?:\/\//i.test(u)),
-            ),
-          ).slice(0, 6)
+          const seen = new Set<string>()
+          for (const s of grounding.sources || []) {
+            const u = (s?.url || "").trim()
+            if (/^https?:\/\//i.test(u) && !seen.has(u)) {
+              seen.add(u)
+              hydratedDetails.push({
+                url: u,
+                title: (s?.title || "").trim() || derivePublisherFromUrl(u),
+                publisher: (s?.title || "").trim() && !s.title.includes(" ") ? s.title : derivePublisherFromUrl(u),
+              })
+            }
+            if (hydratedDetails.length >= 6) break
+          }
         } catch {}
       }
-      if (hydratedSources.length === 0) {
-        hydratedSources = await fetchFreeWebSources(rawTitle, rawCategory)
+      if (hydratedDetails.length === 0) {
+        hydratedDetails = await fetchFreeWebSources(rawTitle, rawCategory)
       }
-      return NextResponse.json({ sources: hydratedSources })
+      return NextResponse.json({
+        sources: hydratedDetails.map((d) => d.url),
+        sourceDetails: hydratedDetails,
+      })
     }
 
     // 1. BOOTSTRAP SEEDS ONLY (Progressive trend generation)
@@ -264,11 +333,13 @@ Return ONLY a clean JSON object with this exact schema:
 
     let searchContext = ""
     let sources: string[] = []
+    let sourceDetails: SourceDetail[] = []
 
     if (tavilyKeys.length > 0) {
       const tavilyData = await searchTavily(queries)
       searchContext = tavilyData.text
       sources = tavilyData.sources.slice(0, 6)
+      sourceDetails = tavilyData.sourceDetails.slice(0, 6)
 
       // Broader single-query retry if the 3 specific queries returned no URLs
       if (sources.length === 0) {
@@ -276,6 +347,7 @@ Return ONLY a clean JSON object with this exact schema:
         if (fallbackTavily.sources.length > 0) {
           searchContext = fallbackTavily.text
           sources = fallbackTavily.sources.slice(0, 6)
+          sourceDetails = fallbackTavily.sourceDetails.slice(0, 6)
         }
       }
     }
@@ -286,11 +358,19 @@ Return ONLY a clean JSON object with this exact schema:
         const grounding = await searchWithGoogleGrounding(
           `Provide recent authoritative market research findings, adoption statistics, and verified web references for the trend "${title}" in the "${category}" space.`,
         )
-        const groundedUrls = (grounding.sources || [])
-          .map((s) => (s?.url || "").trim())
-          .filter((u) => /^https?:\/\//i.test(u))
-        if (groundedUrls.length > 0) {
-          sources = Array.from(new Set(groundedUrls)).slice(0, 6)
+        const seen = new Set<string>()
+        for (const s of grounding.sources || []) {
+          const u = (s?.url || "").trim()
+          if (/^https?:\/\//i.test(u) && !seen.has(u)) {
+            seen.add(u)
+            sources.push(u)
+            sourceDetails.push({
+              url: u,
+              title: (s?.title || "").trim() || derivePublisherFromUrl(u),
+              publisher: derivePublisherFromUrl(u),
+            })
+          }
+          if (sources.length >= 6) break
         }
         if (!searchContext && grounding.text) {
           searchContext = grounding.text.slice(0, 6000)
@@ -306,11 +386,13 @@ Return ONLY a clean JSON object with this exact schema:
         .filter((u: unknown): u is string => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
         .map((u: string) => u.trim())
         .slice(0, 6)
+      sourceDetails = sources.map((u) => ({ url: u, title: derivePublisherFromUrl(u), publisher: derivePublisherFromUrl(u) }))
     }
 
     // Zero-quota-limit free web source fallback (Google News RSS + Wikipedia) so generated trends always have clickable links
     if (sources.length === 0) {
-      sources = await fetchFreeWebSources(title, category)
+      sourceDetails = await fetchFreeWebSources(title, category)
+      sources = sourceDetails.map((d) => d.url)
     }
 
     const detailPrompt = `Conduct a comprehensive strategic and market analysis regarding this innovation trend:
@@ -408,6 +490,7 @@ Return ONLY a clean JSON object strictly conforming to this complete schema (fil
         parsedDetail.prototype_prompt ||
         `Design a modern, intuitive, responsive user interface for ${title} with real-time interactivity, analytics dashboards, and frictionless workflows.`,
       sources,
+      ...(sourceDetails.length > 0 ? { sourceDetails } : {}),
     }
 
     return NextResponse.json(resp)

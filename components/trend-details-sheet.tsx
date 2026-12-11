@@ -143,6 +143,9 @@ function getSourceName(url: string): string {
     const urlObj = new URL(url)
     const domain = urlObj.hostname.replace("www.", "")
 
+    if (domain.includes("news.google.com")) return "Google News"
+    if (domain.includes("vertexaisearch.cloud.google.com")) return "Web Research"
+
     const domainMap: Record<string, string> = {
       "inquirer.net": "Philippine Daily Inquirer",
       "businessworld.com.ph": "BusinessWorld",
@@ -189,9 +192,40 @@ function getSourceName(url: string): string {
 }
 
 // Deterministic slice so sources don't reshuffle on accordion re-renders
-function getSectionSources(sources: string[], startIndex: number, count = 2): string[] {
+type DisplaySource = {
+  url: string
+  publisher: string
+  title?: string
+  snippet?: string
+}
+
+function getReadableSlugFromUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    if (parsed.hostname.includes("news.google.com") || parsed.hostname.includes("vertexaisearch.cloud.google.com")) {
+      return ""
+    }
+    const segments = parsed.pathname
+      .split("/")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 3 && !/^\d+$/.test(s) && !/^(article|articles|news|blog|p|story|stories|watch|en|wiki)$/i.test(s))
+    const best = segments[segments.length - 1] || ""
+    if (!best) return ""
+    const cleaned = decodeURIComponent(best)
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+    if (!cleaned || cleaned.length > 72) return cleaned.slice(0, 69).trim() + "..."
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+  } catch {
+    return ""
+  }
+}
+
+function getSectionSources(sources: DisplaySource[], startIndex: number, count = 2): DisplaySource[] {
   if (sources.length <= count) return sources
-  const out: string[] = []
+  const out: DisplaySource[] = []
   for (let i = 0; i < count; i++) {
     out.push(sources[(startIndex + i) % sources.length])
   }
@@ -209,16 +243,30 @@ export function TrendDetailsSheet({
   detailedResearch: rawDetailedResearch,
   sources = [],
 }: TrendDetailsSheetProps) {
-  const [hydratedSources, setHydratedSources] = useState<string[]>([])
+  const [hydratedSourceDetails, setHydratedSourceDetails] = useState<DisplaySource[]>([])
   const [loadingSources, setLoadingSources] = useState(false)
-  const effectiveSources = sources.length > 0 ? sources : hydratedSources
+
+  const propDisplaySources = useMemo<DisplaySource[]>(
+    () =>
+      sources.map((url) => ({
+        url,
+        publisher: getSourceName(url),
+        title: getReadableSlugFromUrl(url) || undefined,
+      })),
+    [sources],
+  )
+  const effectiveSources: DisplaySource[] =
+    hydratedSourceDetails.length > 0 ? hydratedSourceDetails : propDisplaySources
 
   useEffect(() => {
-    setHydratedSources([])
+    setHydratedSourceDetails([])
   }, [trendTitle])
 
   useEffect(() => {
-    if (!open || sources.length > 0 || !trendTitle) return
+    const hasGenericGoogleOnly =
+      sources.length > 0 &&
+      sources.every((u) => /news\.google\.com|vertexaisearch\.cloud\.google\.com/i.test(u))
+    if (!open || !trendTitle || (sources.length > 0 && !hasGenericGoogleOnly)) return
     let cancelled = false
     setLoadingSources(true)
     fetch("/api/research", {
@@ -226,10 +274,19 @@ export function TrendDetailsSheet({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "sources", title: trendTitle, category: trendCategory || "Technology" }),
     })
-      .then((res) => (res.ok ? res.json() : { sources: [] }))
+      .then((res) => (res.ok ? res.json() : { sources: [], sourceDetails: [] }))
       .then((data) => {
-        if (!cancelled && Array.isArray(data?.sources) && data.sources.length > 0) {
-          setHydratedSources(data.sources)
+        if (cancelled) return
+        if (Array.isArray(data?.sourceDetails) && data.sourceDetails.length > 0) {
+          setHydratedSourceDetails(data.sourceDetails)
+        } else if (Array.isArray(data?.sources) && data.sources.length > 0) {
+          setHydratedSourceDetails(
+            data.sources.map((url: string) => ({
+              url,
+              publisher: getSourceName(url),
+              title: getReadableSlugFromUrl(url) || undefined,
+            })),
+          )
         }
       })
       .catch(() => {})
@@ -239,7 +296,7 @@ export function TrendDetailsSheet({
     return () => {
       cancelled = true
     }
-  }, [open, sources.length, trendTitle, trendCategory])
+  }, [open, sources, trendTitle, trendCategory])
 
   const detailedResearch = useMemo(
     () =>
@@ -276,8 +333,8 @@ export function TrendDetailsSheet({
     }))
   }
 
-  // Component for rendering sources
-  const SourcesSection = ({ sectionSources }: { sectionSources: string[] }) => (
+  // Component for rendering sources with publisher + readable title context
+  const SourcesSection = ({ sectionSources }: { sectionSources: DisplaySource[] }) => (
     <Box sx={{ mt: 3, pt: 2, borderTop: "1px solid rgba(0,0,0,0.08)" }}>
       <Typography
         variant="caption"
@@ -294,29 +351,42 @@ export function TrendDetailsSheet({
       </Typography>
       {sectionSources.length > 0 ? (
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          {sectionSources.map((url, i) => (
-            <Chip
-              key={i}
-              label={getSourceName(url)}
-              component="a"
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              clickable
-              size="small"
-              variant="outlined"
-              sx={{
-                color: brand,
-                borderColor: `${brand}40`,
-                fontSize: "0.75rem",
-                height: 24,
-                "&:hover": {
-                  backgroundColor: `${brand}08`,
-                  borderColor: brand,
-                },
-              }}
-            />
-          ))}
+          {sectionSources.map((src, i) => {
+            const label =
+              src.title && src.title.toLowerCase() !== src.publisher.toLowerCase()
+                ? `${src.publisher} · ${src.title.length > 44 ? `${src.title.slice(0, 41)}...` : src.title}`
+                : src.publisher
+            return (
+              <Chip
+                key={i}
+                label={label}
+                title={src.snippet ? `${src.publisher}: ${src.title || ""}\n${src.snippet}` : `${src.publisher}${src.title ? ` — ${src.title}` : ""}`}
+                component="a"
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                clickable
+                size="small"
+                variant="outlined"
+                sx={{
+                  color: brand,
+                  borderColor: `${brand}40`,
+                  fontSize: "0.75rem",
+                  height: "auto",
+                  minHeight: 26,
+                  maxWidth: "100%",
+                  "& .MuiChip-label": {
+                    whiteSpace: "normal",
+                    py: 0.4,
+                  },
+                  "&:hover": {
+                    backgroundColor: `${brand}08`,
+                    borderColor: brand,
+                  },
+                }}
+              />
+            )
+          })}
         </Stack>
       ) : loadingSources ? (
         <Typography variant="caption" sx={{ color: "text.secondary", fontStyle: "italic" }}>
@@ -1029,27 +1099,63 @@ export function TrendDetailsSheet({
                 Research Sources
               </Typography>
               <Grid container spacing={1}>
-                {effectiveSources.map((url, i) => (
+                {effectiveSources.map((src, i) => (
                   <Grid item xs={12} sm={6} md={4} key={i}>
-                    <Chip
-                      label={getSourceName(url)}
+                    <Box
                       component="a"
-                      href={url}
+                      href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      clickable
-                      variant="outlined"
                       sx={{
-                        width: "100%",
-                        justifyContent: "flex-start",
-                        color: brand,
-                        borderColor: `${brand}40`,
+                        display: "block",
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        border: `1px solid ${brand}30`,
+                        textDecoration: "none",
+                        transition: "all 0.15s ease",
+                        height: "100%",
                         "&:hover": {
                           backgroundColor: `${brand}08`,
                           borderColor: brand,
                         },
                       }}
-                    />
+                    >
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: brand, display: "block" }}>
+                        {src.publisher}
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: "text.primary",
+                          fontWeight: 500,
+                          fontSize: "0.8rem",
+                          lineHeight: 1.35,
+                          mt: 0.25,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {src.title || src.url}
+                      </Typography>
+                      {src.snippet && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            color: "text.secondary",
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical",
+                            overflow: "hidden",
+                            mt: 0.5,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {src.snippet}
+                        </Typography>
+                      )}
+                    </Box>
                   </Grid>
                 ))}
               </Grid>
