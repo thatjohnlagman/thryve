@@ -319,17 +319,17 @@ export function generateFallbackPrototypeHtml(params: {
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased overflow-x-hidden">
   <div class="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6">
     <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-800">
-      <div>
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/15 text-red-300 border border-red-500/30">${safeCategory}</span>
-        <h1 class="text-xl sm:text-2xl font-bold text-white mt-2">${safeTitle}</h1>
+      <div class="min-w-0">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/15 text-red-300 border border-red-500/30 whitespace-nowrap">${safeCategory}</span>
+        <h1 class="text-xl sm:text-2xl font-bold text-white mt-2 break-words">${safeTitle}</h1>
         <p class="text-sm text-slate-400 mt-1">${safeDesc}</p>
       </div>
-      <div class="flex items-center gap-2">
-        <button id="runSimBtn" onclick="simulateAction()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition flex items-center gap-2">
-          <i data-lucide="play" class="w-4 h-4"></i> Run Workflow
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="runSimBtn" onclick="simulateAction()" class="w-full sm:w-auto justify-center px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition flex items-center gap-2 whitespace-nowrap">
+          <i data-lucide="play" class="w-4 h-4 shrink-0"></i> Run Workflow
         </button>
       </div>
     </header>
@@ -450,12 +450,13 @@ CRITICAL SPECIFICATIONS:
    - Tabs must switch views.
    - Buttons must trigger modals, submit mock actions, or update live metrics and charts.
    - Include functional cards, live filters, and meaningful data visualization.
-4. USER EXPERIENCE:
-   - Modern, responsive application shell (mobile-friendly with clean desktop adaptation).
-   - Sleek navigation bar or sidebar.
-   - Professional micro-interactions, smooth hover transitions, and badge indicators.
-   - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.
-   - Automatically call \`lucide.createIcons();\` in script initialization.`
+4. MOBILE-FIRST RESPONSIVE UI/UX & ICON SAFETY (STRICT — MUST PASS ON 360px-390px MOBILE SCREENS):
+   - ROOT OVERFLOW: Apply \`overflow-x-hidden\` on \`<body>\` / root wrapper so the page NEVER scrolls horizontally on mobile.
+   - HEADERS: NEVER use fixed heights like \`h-16\` or \`h-20\` on \`<header>\`. Always use \`min-h-14 sm:min-h-16 h-auto py-2.5 px-3 sm:px-6\`. Keep mobile headers uncluttered: hamburger button (\`shrink-0\`) + single-line \`truncate min-w-0\` title + at most 1 compact \`whitespace-nowrap shrink-0\` primary button + icon button. Hide secondary status/category pills on small screens using \`hidden sm:inline-flex\`.
+   - ICON INTEGRITY (ZERO CLIPPING OR SQUISHING): Every Lucide icon (\`<i data-lucide="...">\`), inline SVG, status dot, and circular/square icon/avatar container MUST include \`shrink-0\` and explicit sizing (e.g. \`w-4 h-4 shrink-0\`, \`w-9 h-9 rounded-full shrink-0 flex items-center justify-center\`). Use ONLY valid standard Lucide icon names (\`home\`, \`layout-dashboard\`, \`bar-chart-3\`, \`trending-up\`, \`users\`, \`settings\`, \`bell\`, \`menu\`, \`x\`, \`sparkles\`, \`zap\`, \`shield\`, \`check-circle\`, \`plus\`, \`search\`, \`download\`, \`arrow-right\`, \`play\`, \`layers\`, \`activity\`, \`wallet\`, \`clock\`, \`filter\`, \`chevron-right\`). Call \`if (window.lucide) lucide.createIcons();\` on \`DOMContentLoaded\` AND after any dynamic \`innerHTML\` update.
+   - WORKING MOBILE NAVIGATION: If you include a desktop sidebar (\`<aside class="hidden md:flex ...">\`), you MUST implement a complete working slide-over mobile drawer (with backdrop, close button, and tab links that close the drawer on click) AND define the exact JS toggle function referenced by \`onclick\` — NEVER reference an undefined \`toggleMobileMenu()\` function. Also consider a horizontally scrollable mobile tab bar (\`md:hidden flex overflow-x-auto gap-2\`) for effortless mobile navigation.
+   - ACTION ROWS, CONTROLS & TABLES: All section headers with CTA buttons, filter bars, chip/amount selectors, and toolbars MUST use \`flex-col sm:flex-row\` or \`flex-wrap gap-2\` with \`whitespace-nowrap\` on buttons/pills and \`w-full sm:w-auto\` on primary CTAs so nothing overflows off the right edge on mobile. Wrap every \`<table>\` in \`<div class="overflow-x-auto">\` and add \`whitespace-nowrap\` to badges and action buttons inside cells.
+   - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.`
 
   const userPrompt = `Build an interactive prototype for:
 Title: ${title}

@@ -11,6 +11,21 @@ describe("html-preview", () => {
     expect(cleaned).not.toContain("import streamlit")
     expect(cleaned).not.toContain("```")
     expect(cleaned).toContain("data-thryve-offline-base")
+    expect(cleaned).toContain("data-thryve-preview-runtime")
+    expect(cleaned).toContain("flex-shrink:0")
+    expect(cleaned).not.toContain("max-width:24px")
+  })
+
+  it("injects mobile responsive guardrails and icon/drawer runtime for Tailwind CDN prototypes without mutating plain HTML", () => {
+    const tailwindProto = `<!DOCTYPE html><html><head><script src="https://cdn.tailwindcss.com"></script></head><body><header class="h-16"><h2>Suite</h2></header><i data-lucide="sparkles"></i></body></html>`
+    const cleanedTailwind = sanitizePreviewHtml(tailwindProto, { title: "Suite", kind: "prototype" })
+
+    expect(cleanedTailwind).toContain("@media (max-width:640px)")
+    expect(cleanedTailwind).toContain("toggleMobileMenu")
+    expect(cleanedTailwind).toContain("lucide.createIcons")
+
+    const plainHtml = `<html><body>prototype</body></html>`
+    expect(sanitizePreviewHtml(plainHtml, { title: "Plain", kind: "prototype" })).toBe(plainHtml)
   })
 
   it("unescapes entity-encoded HTML documents", () => {

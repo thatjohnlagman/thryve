@@ -117,7 +117,8 @@ BEHAVIOR RULES:
 2. If the user asks to MODIFY, ADD, REMOVE, FIX, REDESIGN, STYLIZE, or UPDATE anything in the prototype:
    - First write a brief 1-3 sentence explanation of the exact changes made.
    - Then output the COMPLETE, self-contained, production-ready updated HTML document inside ONE \`\`\`html ... \`\`\` fenced block starting with \`<!DOCTYPE html>\` and ending with \`</html>\`.
-   - NEVER use placeholders like "<!-- rest of code -->" or omit existing working sections, scripts, Tailwind CDN, Lucide CDN, or \`lucide.createIcons();\` initialization.`
+   - NEVER use placeholders like "<!-- rest of code -->" or omit existing working sections, scripts, Tailwind CDN, Lucide CDN, or \`lucide.createIcons();\` initialization.
+   - MOBILE-FIRST & ICON SAFETY: Keep \`overflow-x-hidden\` on \`<body>\`, never use fixed \`h-16\`/\`h-20\` on \`<header>\` (use \`min-h-14 h-auto py-2.5 px-3 sm:px-6\` with \`truncate min-w-0\` title and \`hidden sm:inline-flex\` for secondary header pills), add \`shrink-0\` to every SVG, Lucide icon, status dot, and circular/square icon container, use \`flex-wrap\` or \`flex-col sm:flex-row\` on toolbars/chip rows/section headers, wrap tables in \`overflow-x-auto\`, ensure every \`onclick\` handler (including mobile menu drawer toggles) is defined, and call \`if (window.lucide) lucide.createIcons();\` on load and after dynamic DOM updates.`
 }
 
 function buildGeminiContents(historyMessages: PrototypeChatMessage[], currentPrompt: string) {
