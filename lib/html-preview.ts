@@ -1,11 +1,79 @@
 const OFFLINE_FALLBACK_STYLE = `<style data-thryve-offline-base="1">
-:where(html,body){font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;line-height:1.5;-webkit-font-smoothing:antialiased;}
+:where(*,*::before,*::after){box-sizing:border-box;}
+:where(html,body){font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:clip;max-width:100%;}
 :where(body.bg-slate-900,body.bg-zinc-900,body.bg-gray-900){background:#0f172a;color:#f1f5f9;padding:1.25rem;}
 :where(table){width:100%;border-collapse:collapse;}
 :where(th,td){padding:.5rem .75rem;text-align:left;border-bottom:1px solid rgba(148,163,184,.25);}
-:where(canvas){max-width:100%;}
-:where(svg){max-width:24px;max-height:24px;}
+:where(canvas,img){max-width:100%;}
+:where(svg,i[data-lucide]){flex-shrink:0;}
+:where([class*="rounded-full"],[class*="rounded-xl"],[class*="rounded-lg"]):has(> svg:only-child, > i[data-lucide]:only-child){flex-shrink:0;}
+:where([class*="w-2"][class*="rounded-full"],[class*="w-2.5"][class*="rounded-full"],[class*="w-3"][class*="rounded-full"],[class*="w-8"][class*="rounded-full"],[class*="w-9"][class*="rounded-full"],[class*="w-10"][class*="rounded-full"],[class*="w-12"][class*="rounded-full"]){flex-shrink:0;}
+@media (max-width:640px){
+  header{height:auto !important;min-height:3.5rem;padding-top:.625rem !important;padding-bottom:.625rem !important;padding-left:.75rem !important;padding-right:.75rem !important;gap:.5rem;flex-wrap:wrap;}
+  header :where(h1,h2,h3){font-size:1rem !important;line-height:1.25 !important;min-width:0;}
+  header :where(button,a,[role="button"]){white-space:nowrap;flex-shrink:0;}
+  :where(main,section,article) :where(div.flex.justify-between,div.flex.items-center.gap-3,div.flex.items-center.gap-4){flex-wrap:wrap;row-gap:.5rem;max-width:100%;}
+  :where(button,[role="button"]){max-width:100%;}
+  :where(table){display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  :where(th,td){white-space:nowrap;}
+}
 </style>`
+
+const PREVIEW_RUNTIME_SCRIPT = `<script data-thryve-preview-runtime="1">
+(function(){
+  function hydrateIcons(){
+    try{
+      if(window.lucide && typeof window.lucide.createIcons === 'function'){
+        window.lucide.createIcons();
+      }
+    }catch(e){}
+  }
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', hydrateIcons);
+  }else{
+    hydrateIcons();
+  }
+  window.addEventListener('load', hydrateIcons);
+  var iconTimer = null;
+  if(typeof MutationObserver !== 'undefined' && document.body){
+    new MutationObserver(function(mutations){
+      for(var i=0;i<mutations.length;i++){
+        if(mutations[i].addedNodes && mutations[i].addedNodes.length){
+          if(document.querySelector('i[data-lucide]')){
+            clearTimeout(iconTimer);
+            iconTimer = setTimeout(hydrateIcons, 60);
+          }
+          break;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if(typeof window.toggleMobileMenu !== 'function'){
+    window.toggleMobileMenu = function(){
+      var aside = document.querySelector('aside,[data-mobile-menu]');
+      if(!aside) return;
+      var open = aside.getAttribute('data-thryve-drawer-open') === '1';
+      if(open){
+        aside.removeAttribute('data-thryve-drawer-open');
+        aside.style.display = '';
+        aside.style.position = '';
+        aside.style.inset = '';
+        aside.style.zIndex = '';
+        aside.style.maxWidth = '';
+        aside.style.overflowY = '';
+      }else{
+        aside.setAttribute('data-thryve-drawer-open', '1');
+        aside.style.display = 'flex';
+        aside.style.position = 'fixed';
+        aside.style.inset = '0 auto 0 0';
+        aside.style.zIndex = '60';
+        aside.style.maxWidth = '82vw';
+        aside.style.overflowY = 'auto';
+      }
+    };
+  }
+})();
+</script>`
 
 const ALLOWED_CDN_HOSTS = new Set([
   "cdn.tailwindcss.com",
@@ -135,9 +203,10 @@ export function sanitizePreviewHtml(rawCode: string | null | undefined, options:
 
   // Inject baseline styles only when external Tailwind CDN is used and </head> exists,
   // preserving clean pass-through for standalone inline HTML pages.
+  const usesTailwindCdn = /cdn\.tailwindcss\.com/i.test(cleaned)
   if (
     /<\/head>/i.test(cleaned) &&
-    /cdn\.tailwindcss\.com/i.test(cleaned) &&
+    usesTailwindCdn &&
     !cleaned.includes("data-thryve-offline-base")
   ) {
     cleaned = cleaned.replace(/<\/head>/i, `${OFFLINE_FALLBACK_STYLE}\n</head>`)
@@ -167,6 +236,9 @@ ${cleaned}
   }
   if (!/<\/body>/i.test(cleaned)) {
     cleaned += "\n</body>"
+  }
+  if (usesTailwindCdn && !cleaned.includes("data-thryve-preview-runtime")) {
+    cleaned = cleaned.replace(/<\/body>/i, `${PREVIEW_RUNTIME_SCRIPT}\n</body>`)
   }
   if (!/<\/html>/i.test(cleaned)) {
     cleaned += "\n</html>"

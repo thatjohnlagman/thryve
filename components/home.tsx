@@ -682,8 +682,8 @@ export default function Home() {
             className="relative flex-1 lg:min-h-screen lg:bg-white lg:p-6 overflow-y-auto"
             style={{ scrollBehavior: "auto" }}
           >
-            {/* Mobile profile button inside header scroll flow (never hovers over scrolled switches) */}
-            <div className="absolute top-3 right-4 z-30 lg:hidden">
+            {/* Mobile profile button inside header scroll flow (never hovers over scrolled switches or Chat Yve actions) */}
+            <div className={`absolute top-3 ${activeTab === "ai-chat" ? "right-14" : "right-4"} z-20 lg:hidden`}>
               <button
                 onClick={handleMobileProfileToggle}
                 aria-label={activeTab === "profile" ? "Close profile" : "Open profile"}

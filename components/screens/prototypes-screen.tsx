@@ -792,7 +792,7 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
         </div>
 
         {/* Top-right above logo: yellow chevron with red tip */}
-        <div className="absolute top-2 sm:top-3 left-1/2 translate-x-[75px] sm:translate-x-[95px]">
+        <div className="absolute top-2 sm:top-3 left-1/2 translate-x-[44px] sm:translate-x-[95px] opacity-80">
           <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
             <polygon points="0,2 38,18 0,34" fill="#FFE500" />
             <polygon points="38,2 50,18 38,34" fill="#FF0000" />
@@ -1015,10 +1015,10 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                 <div className="flex-1 space-y-3">
                   {prototype.status === "Ready" && prototype.v0_url ? (
                     <div className="mb-4 border border-gray-200 rounded-lg overflow-hidden relative">
-                      <div className="aspect-video relative">
+                      <div className="aspect-video relative overflow-hidden bg-slate-950">
                         <iframe
                           src={prototype.v0_url}
-                          className="w-full h-full border-0"
+                          className="w-[200%] h-[200%] scale-50 origin-top-left border-0 pointer-events-none"
                           title="Prototype Preview"
                           sandbox="allow-scripts allow-same-origin"
                         />
@@ -1072,7 +1072,7 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                         }}
                         className="flex-1 min-w-0 h-9 px-2.5 text-xs sm:text-sm whitespace-nowrap bg-white hover:bg-gray-50 text-gray-900 border border-gray-200 hover:border-gray-300"
                       >
-                        <div className="w-2 h-2 bg-red-600 rounded-full mr-1.5 shrink-0"></div>
+                        <div className="hidden sm:block w-2 h-2 bg-red-600 rounded-full mr-1.5 shrink-0"></div>
                         <Lightbulb className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 shrink-0" />
                         <span className="truncate">View Prototype</span>
                       </Button>
@@ -1087,9 +1087,9 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                           })
                         }
                         variant="outline"
-                        className="flex-1 min-w-0 h-9 px-2.5 text-xs sm:text-sm whitespace-nowrap border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="shrink-0 h-9 px-2.5 text-xs sm:text-sm whitespace-nowrap border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                       >
-                        <div className="w-2 h-2 bg-yellow-500 rounded-full mr-1.5 shrink-0"></div>
+                        <div className="hidden sm:block w-2 h-2 bg-yellow-500 rounded-full mr-1.5 shrink-0"></div>
                         <img
                           src="/assets/yve_splash_smile_1.svg"
                           alt="Ask Yve"
