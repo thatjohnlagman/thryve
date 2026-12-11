@@ -83,6 +83,8 @@ describe("/api/workspaces", () => {
     expect(data.announcements[0].description).toBe("Ship it")
     expect(data.projects[0].title).toBe("Dashboard")
     expect(data.messages[0].message).toBe("Hello team")
+    expect(data.members[0].role).toBe("Group Creator")
+    expect(data.members[0].isCreator).toBe(true)
   })
 
   it("returns 404 when joining with an unknown invite code", async () => {

@@ -10,6 +10,8 @@ import {
 } from "@/lib/workspaces"
 import { sanitizeString } from "@/lib/security"
 
+const LEADER_ROLE_RE = /^(group creator|team lead|leader|owner|admin|creator)$/i
+
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
@@ -79,16 +81,23 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      const formattedMembers = (members || []).map((m: any) => {
-        const prof = m.user_id ? profilesMap[m.user_id] : null
-        return {
-          id: m.id,
-          user_id: m.user_id,
-          name: prof?.name || "Workspace Member",
-          avatar: prof?.avatar || "W",
-          role: m.role || "Team Member",
-        }
-      })
+      const formattedMembers = (members || [])
+        .map((m: any) => {
+          const prof = m.user_id ? profilesMap[m.user_id] : null
+          const isMemberCreator = Boolean(
+            (teamRow?.created_by && m.user_id && m.user_id === teamRow.created_by) ||
+              LEADER_ROLE_RE.test(String(m.role || "")),
+          )
+          return {
+            id: m.id,
+            user_id: m.user_id,
+            name: prof?.name || "Workspace Member",
+            avatar: prof?.avatar || "W",
+            role: isMemberCreator ? "Group Creator" : m.role || "Team Member",
+            isCreator: isMemberCreator,
+          }
+        })
+        .sort((a: any, b: any) => Number(b.isCreator) - Number(a.isCreator))
 
       const formattedMessages = (messages || []).map((m: any) => {
         const prof = m.user_id ? profilesMap[m.user_id] : null
@@ -105,9 +114,7 @@ export async function GET(request: NextRequest) {
       const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
       const isTeamLeadMember = Boolean(
         user?.id &&
-          (members || []).some(
-            (m: any) => m.user_id === user.id && /^(team lead|leader|owner|admin|creator)$/i.test(String(m.role || "")),
-          ),
+          (members || []).some((m: any) => m.user_id === user.id && LEADER_ROLE_RE.test(String(m.role || ""))),
       )
       const isGuestCreator = Boolean(!user && teamRow && teamRow.created_by === null)
       const isLeader = isCreator || isTeamLeadMember || isGuestCreator
@@ -241,7 +248,7 @@ export async function POST(request: NextRequest) {
         const { error: memberError } = await supabase.from("team_members").insert({
           team_id: team.id,
           user_id: user.id,
-          role: "Team Lead",
+          role: "Group Creator",
         })
         if (memberError) {
           console.error("[Workspaces createTeam] Member insert failed:", memberError)
@@ -598,9 +605,7 @@ export async function POST(request: NextRequest) {
       const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
       const isTeamLeadMember = Boolean(
         user?.id &&
-          (teamMembers || []).some(
-            (m: any) => m.user_id === user.id && /^(team lead|leader|owner|admin|creator)$/i.test(String(m.role || "")),
-          ),
+          (teamMembers || []).some((m: any) => m.user_id === user.id && LEADER_ROLE_RE.test(String(m.role || ""))),
       )
       const isGuestCreator = Boolean(!user && (!teamRow || teamRow.created_by === null))
 
