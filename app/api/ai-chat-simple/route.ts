@@ -1,9 +1,11 @@
 import { generateWithFallback } from "@/lib/gemini"
+import { getRequestCustomKeys, runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { guardTextInput, sanitizeString } from "@/lib/security"
 
 export const maxDuration = 30
 
 export async function POST(request: Request) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     console.log("[AI-Chat-Simple] API called")
     const body = await request.json()
@@ -12,7 +14,11 @@ export async function POST(request: Request) {
     const { message, context_type, context_info, conversation_history } = body
 
     const hasGeminiKey = Boolean(
-      process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY_2,
+      process.env.GEMINI_API_KEY ||
+        process.env.GEMINI_API_KEYS ||
+        process.env.GEMINI_API_KEY_2 ||
+        process.env.GEMINI_API_KEY_3 ||
+        getRequestCustomKeys().gemini.length > 0,
     )
     if (!hasGeminiKey) {
       console.error("[AI-Chat-Simple] No GEMINI_API_KEY configured")
@@ -128,4 +134,5 @@ The current discussion is about the "${safeContextInfo.title}" prototype. Use th
     console.error("[AI-Chat-Simple] API Error:", error)
     return Response.json({ error: "Internal server error" }, { status: 500 })
   }
+  })
 }

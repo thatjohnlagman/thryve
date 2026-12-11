@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { createClient } from "@supabase/supabase-js"
 import { generateInteractiveDashboardUI } from "@/lib/gemini"
 import { generateFallbackDashboardHtml } from "@/lib/dashboard-fallback"
@@ -6,6 +7,7 @@ import { generateFallbackDashboardHtml } from "@/lib/dashboard-fallback"
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     const body = await request.json()
     const { fileName, fileSize, csvData, fileType = "csv" } = body
@@ -149,4 +151,5 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
+  })
 }

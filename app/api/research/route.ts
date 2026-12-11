@@ -1,6 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { generateWithFallback } from "@/lib/gemini"
 import { guardTextInput, sanitizeString } from "@/lib/security"
+import { getTavilyApiKeys, searchTavilyWithRotation } from "@/lib/tavily"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 
 export const maxDuration = 60
 
@@ -17,30 +19,11 @@ interface ResearchResponse {
   sources: string[]
 }
 
-async function searchTavily(queries: string[], apiKey: string): Promise<{ text: string; sources: string[] }> {
-  const endpoint = "https://api.tavily.com/search"
-  const fetches = queries.map(async (q) => {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          query: q,
-          search_depth: "advanced",
-          max_results: 5,
-        }),
-      })
-      if (!res.ok) return { results: [] }
-      return await res.json()
-    } catch {
-      return { results: [] }
-    }
+async function searchTavily(queries: string[]): Promise<{ text: string; sources: string[] }> {
+  const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
+    searchDepth: "advanced",
+    maxResults: 5,
   })
-
-  const results = await Promise.all(fetches)
   const snippets: string[] = []
   const sources: string[] = []
   const seen = new Set<string>()
@@ -62,12 +45,13 @@ async function searchTavily(queries: string[], apiKey: string): Promise<{ text: 
 }
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     const body = await request.json().catch(() => ({}))
 
     const GEMINI_API_KEY =
       process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY_2
-    const TAVILY_API_KEY = process.env.TAVILY_API_KEY
+    const tavilyKeys = getTavilyApiKeys()
 
     if (!GEMINI_API_KEY) {
       return NextResponse.json({ error: "Missing GEMINI_API_KEY in .env.local" }, { status: 400 })
@@ -107,8 +91,8 @@ export async function POST(request: NextRequest) {
 
       console.log("[/api/research seeds] Searching Tavily for topic:", searchTopic || "General Technology")
       let searchContext = ""
-      if (TAVILY_API_KEY) {
-        const tavilyData = await searchTavily(queries, TAVILY_API_KEY)
+      if (tavilyKeys.length > 0) {
+        const tavilyData = await searchTavily(queries)
         searchContext = tavilyData.text
       }
 
@@ -193,8 +177,8 @@ Return ONLY a clean JSON object with this exact schema:
     let searchContext = ""
     let sources: string[] = []
 
-    if (TAVILY_API_KEY) {
-      const tavilyData = await searchTavily(queries, TAVILY_API_KEY)
+    if (tavilyKeys.length > 0) {
+      const tavilyData = await searchTavily(queries)
       searchContext = tavilyData.text
       sources = tavilyData.sources.slice(0, 6)
     }
@@ -253,4 +237,5 @@ Return ONLY a clean JSON object strictly conforming to:
     console.error("[/api/research] Error:", err)
     return NextResponse.json({ error: err?.message || "Research generation failed" }, { status: 500 })
   }
+  })
 }

@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@google/generative-ai", () => ({
   GoogleGenerativeAI: class {
-    constructor(private apiKey: string) {}
+    constructor(private apiKey: string) { }
     getGenerativeModel(config: { model: string }) {
       state.requested.push(config.model)
       return {
@@ -42,12 +42,12 @@ import {
 
 const ok =
   (text: string) =>
-  async () => ({ response: { text: () => text } })
+    async () => ({ response: { text: () => text } })
 const fail =
   (message = "model unavailable") =>
-  async () => {
-    throw new Error(message)
-  }
+    async () => {
+      throw new Error(message)
+    }
 
 /** The full text of the first user turn sent to the model. */
 function firstPrompt(): string {

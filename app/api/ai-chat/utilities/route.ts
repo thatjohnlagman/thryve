@@ -1,6 +1,7 @@
 // Code-aware AI Chat API specifically for utilities
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { NextRequest, NextResponse } from "next/server"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { guardTextInput, sanitizeString } from "@/lib/security"
 import {
   getCandidateModels,
@@ -118,6 +119,7 @@ async function generateWithContinuation(preferredModel: string | undefined, prom
 }
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     const body = await request.json()
     const { action } = body
@@ -337,4 +339,5 @@ Current user message: ${message}`
       { status: 500 }
     )
   }
+  })
 }

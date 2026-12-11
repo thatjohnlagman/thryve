@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { generateWithFallback } from "@/lib/gemini"
 import {
   extractUpdatedHtmlFromResponse,
@@ -135,6 +136,7 @@ function buildGeminiContents(historyMessages: PrototypeChatMessage[], currentPro
 }
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     let rawBody: V0ChatRequest
     try {
@@ -492,4 +494,5 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
+  })
 }

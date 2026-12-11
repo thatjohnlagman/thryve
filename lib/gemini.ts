@@ -1,5 +1,8 @@
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { generateFallbackDashboardHtml } from "@/lib/dashboard-fallback"
+import { maskApiKey } from "@/lib/custom-api-keys"
+import { getRequestCustomKeys } from "@/lib/server-key-context"
+import type { ApiKeyPoolStatus, KeySlotStatus } from "@/lib/tavily"
 
 // Known overloaded/stalled aliases that hang before failing; demoted or skipped
 const STALLED_ENV_ALIASES = new Set(["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"])
@@ -22,6 +25,7 @@ const KEY_QUOTA_COOLDOWN_MS = 300_000
 const unhealthyUntil = new Map<string, number>()
 const keyQuotaUntil = new Map<string, number>()
 let roundRobinKeyOffset = 0
+let lastGeminiActiveSlotIndex = 0
 
 function isModelInCooldown(modelName: string): boolean {
   if (process.env.VITEST) return false
@@ -55,21 +59,22 @@ export function markKeyQuotaExceeded(apiKey: string): void {
 }
 
 function isKeyInCooldown(apiKey: string): boolean {
-  if (process.env.VITEST) return false
-  const until = keyQuotaUntil.get(apiKey)
-  if (!until) return false
-  if (Date.now() > until) {
-    keyQuotaUntil.delete(apiKey)
-    return false
-  }
-  return true
+  return getGeminiCooldownRemainingSec(apiKey) > 0
 }
 
-/**
- * Collects configured Gemini API keys from GEMINI_API_KEYS (comma/whitespace-separated)
- * and GEMINI_API_KEY / GEMINI_API_KEY_1..5 / GEMINI_BACKUP_API_KEY, ordered with healthy keys first.
- */
-export function getGeminiApiKeys(): string[] {
+function getGeminiCooldownRemainingSec(apiKey: string): number {
+  if (process.env.VITEST) return 0
+  const until = keyQuotaUntil.get(apiKey)
+  if (!until) return 0
+  const diff = until - Date.now()
+  if (diff <= 0) {
+    keyQuotaUntil.delete(apiKey)
+    return 0
+  }
+  return Math.ceil(diff / 1000)
+}
+
+export function getGeminiServerKeys(): string[] {
   const candidates: string[] = []
   const multi = process.env.GEMINI_API_KEYS
   if (multi) {
@@ -93,6 +98,59 @@ export function getGeminiApiKeys(): string[] {
     if (val) candidates.push(val)
   }
   return Array.from(new Set(candidates))
+}
+
+/**
+ * Collects configured Gemini API keys from server env vars plus any per-request custom keys,
+ * ordered with healthy keys first.
+ */
+export function getGeminiApiKeys(extraKeys: string[] = []): string[] {
+  const ctxKeys = getRequestCustomKeys().gemini
+  return Array.from(
+    new Set([
+      ...getGeminiServerKeys(),
+      ...ctxKeys,
+      ...extraKeys.map((k) => k.trim()).filter(Boolean),
+    ]),
+  )
+}
+
+export function getGeminiPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus {
+  const serverKeys = getGeminiServerKeys()
+  const serverSet = new Set(serverKeys)
+  const allKeys = getGeminiApiKeys(extraKeys)
+  const totalKeys = allKeys.length
+
+  if (totalKeys === 0) {
+    return { activeSlot: 0, totalKeys: 0, label: "0 / 0", keys: [] }
+  }
+
+  let activeIdx =
+    lastGeminiActiveSlotIndex >= 0 && lastGeminiActiveSlotIndex < totalKeys ? lastGeminiActiveSlotIndex : 0
+  if (getGeminiCooldownRemainingSec(allKeys[activeIdx]) > 0) {
+    const firstHealthy = allKeys.findIndex((k) => getGeminiCooldownRemainingSec(k) === 0)
+    if (firstHealthy !== -1) activeIdx = firstHealthy
+  }
+
+  const keys: KeySlotStatus[] = allKeys.map((k, idx) => {
+    const cooldownRemainingSec = getGeminiCooldownRemainingSec(k)
+    return {
+      index: idx,
+      slot: idx + 1,
+      maskedKey: maskApiKey(k),
+      source: serverSet.has(k) ? "server" : "custom",
+      status: cooldownRemainingSec > 0 ? "limit_hit" : "ready",
+      cooldownRemainingSec,
+      isActive: idx === activeIdx,
+    }
+  })
+
+  return {
+    activeSlot: activeIdx + 1,
+    totalKeys,
+    label: `${activeIdx + 1} / ${totalKeys}`,
+    keys,
+  }
 }
 
 export function getHealthyGeminiApiKeys(): string[] {
@@ -196,7 +254,11 @@ export async function generateWithFallback(
             ])
         const response = await result.response
         const text = response.text()
-        if (text) return text
+        if (text) {
+          const idx = getGeminiApiKeys().indexOf(apiKey)
+          if (idx !== -1) lastGeminiActiveSlotIndex = idx
+          return text
+        }
       } catch (err: any) {
         lastError = err
         const msg = err instanceof Error ? err.message : String(err)

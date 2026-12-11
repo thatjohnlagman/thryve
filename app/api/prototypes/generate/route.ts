@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 import { generateInteractivePrototypeUI } from "@/lib/gemini"
 import { guardTextInput, sanitizeString } from "@/lib/security"
@@ -12,6 +13,7 @@ const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT
 const supabaseAdmin = createSupabaseClient(supabaseUrl, serviceRoleKey)
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     console.log("[PROTOTYPES-API] Prototype Generation Request")
     const body = await request.json()
@@ -173,6 +175,7 @@ export async function POST(request: NextRequest) {
     console.error("[PROTOTYPES-API] Request failed:", error)
     return NextResponse.json({ error: error?.message || "Internal server error" }, { status: 500 })
   }
+  })
 }
 
 async function generatePrototypeAsync(params: {
