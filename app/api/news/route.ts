@@ -24,6 +24,22 @@ function extractDateFromUrl(url: string): string {
   return `${match[1]}-${match[2]}-${match[3]}`
 }
 
+function extractDateFromText(text: string): string {
+  if (!text) return ""
+  const isoMatch = text.match(/\b(202[0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\b/)
+  if (isoMatch) return isoMatch[0]
+  const namedMatch = text.match(
+    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+([0-3]?\d),\s+(202[0-9])\b/i,
+  )
+  if (namedMatch) {
+    const parsed = new Date(`${namedMatch[1]} ${namedMatch[2]}, ${namedMatch[3]}`)
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toISOString().slice(0, 10)
+    }
+  }
+  return ""
+}
+
 function normalizePublishedAt(modelDate: string | undefined, verifiedSourceDate?: string): string {
   const verified = (verifiedSourceDate || "").trim()
   const candidate = (modelDate || "").trim()
@@ -155,7 +171,7 @@ Return ONLY the raw JSON array without markdown formatting.`
       }
     }
 
-    // Ensure valid authentic URLs and enrich images
+    // Ensure valid authentic URLs and enrich images, prioritizing items with real publication dates
     const validItems: NewsItem[] = items
       .filter((item) => item.title && item.url && /^https?:\/\//i.test(item.url))
       .map((item, idx) => ({
@@ -167,8 +183,17 @@ Return ONLY the raw JSON array without markdown formatting.`
           item.imageUrl && item.imageUrl.startsWith("http")
             ? item.imageUrl
             : fallbackThumbnails[idx % fallbackThumbnails.length],
-        publishedAt: normalizePublishedAt(item.publishedAt, publishedByUrl.get(item.url) || extractDateFromUrl(item.url)),
+        publishedAt: normalizePublishedAt(
+          item.publishedAt,
+          publishedByUrl.get(item.url) || extractDateFromUrl(item.url) || extractDateFromText(item.summary),
+        ),
       }))
+      .sort((a, b) => {
+        const aHasDate = a.publishedAt !== "Recently" && !isNaN(new Date(a.publishedAt).getTime())
+        const bHasDate = b.publishedAt !== "Recently" && !isNaN(new Date(b.publishedAt).getTime())
+        if (aHasDate !== bHasDate) return Number(bHasDate) - Number(aHasDate)
+        return 0
+      })
 
     return NextResponse.json(
       { items: validItems },
@@ -190,6 +215,8 @@ async function conductTavilySearch(
 
   const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
     searchDepth: "advanced",
+    topic: "news",
+    days: 30,
     maxResults: perQueryMaxResults,
     includeAnswer: false,
     includeRawContent: false,
@@ -211,7 +238,13 @@ async function conductTavilySearch(
 
       const title = (item.title || "").trim()
       const snippet = (item.content || item.snippet || "").trim().slice(0, 400)
-      const publishedDate = String(item.published_date || item.publishedAt || extractDateFromUrl(url) || "").trim()
+      const publishedDate = String(
+        item.published_date ||
+          item.publishedAt ||
+          extractDateFromUrl(url) ||
+          extractDateFromText(`${title} ${snippet}`) ||
+          "",
+      ).trim()
 
       articles.push({ title, url, snippet, publishedDate })
       totalChars += title.length + snippet.length

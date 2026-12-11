@@ -183,6 +183,8 @@ export async function searchTavilyWithRotation(
   options: {
     searchDepth?: "basic" | "advanced"
     maxResults?: number
+    topic?: "general" | "news"
+    days?: number
     includeAnswer?: boolean
     includeRawContent?: boolean
     extraKeys?: string[]
@@ -196,6 +198,8 @@ export async function searchTavilyWithRotation(
   const bodyBase = {
     search_depth: options.searchDepth ?? "advanced",
     max_results: options.maxResults ?? 5,
+    ...(options.topic ? { topic: options.topic } : {}),
+    ...(options.days !== undefined ? { days: options.days } : {}),
     ...(options.includeAnswer !== undefined ? { include_answer: options.includeAnswer } : {}),
     ...(options.includeRawContent !== undefined ? { include_raw_content: options.includeRawContent } : {}),
   }

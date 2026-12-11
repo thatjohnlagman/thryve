@@ -38,6 +38,60 @@ async function searchTavily(queries: string[]): Promise<{ text: string; sources:
   return { text: snippets.join("\n\n").slice(0, 10000), sources }
 }
 
+async function fetchFreeWebSources(title: string, category: string): Promise<string[]> {
+  if (process.env.VITEST) return []
+  const query = `${title} ${category}`.trim()
+  const urls: string[] = []
+  const seen = new Set<string>()
+
+  const addUrl = (raw: string) => {
+    const clean = raw.trim()
+    if (/^https?:\/\//i.test(clean) && !seen.has(clean)) {
+      seen.add(clean)
+      urls.push(clean)
+    }
+  }
+
+  try {
+    const rssRes = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`,
+      { signal: AbortSignal.timeout(5000) },
+    )
+    if (rssRes.ok) {
+      const xml = await rssRes.text()
+      const itemRegex = /<item>[\s\S]*?<link>([^<]+)<\/link>[\s\S]*?<\/item>/gi
+      let match: RegExpExecArray | null
+      while ((match = itemRegex.exec(xml)) !== null && urls.length < 4) {
+        addUrl(match[1])
+      }
+    }
+  } catch {
+    // Ignore RSS network errors
+  }
+
+  if (urls.length < 3) {
+    try {
+      const wikiRes = await fetch(
+        `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(title)}&limit=4&namespace=0&format=json`,
+        { signal: AbortSignal.timeout(4000) },
+      )
+      if (wikiRes.ok) {
+        const data = await wikiRes.json()
+        if (Array.isArray(data?.[3])) {
+          for (const wikiUrl of data[3]) {
+            if (typeof wikiUrl === "string") addUrl(wikiUrl)
+            if (urls.length >= 5) break
+          }
+        }
+      }
+    } catch {
+      // Ignore Wikipedia network errors
+    }
+  }
+
+  return urls.slice(0, 6)
+}
+
 export async function POST(request: NextRequest) {
   return runWithRequestCustomKeys(request.headers, async () => {
   try {
@@ -53,6 +107,38 @@ export async function POST(request: NextRequest) {
 
     if (!GEMINI_API_KEY) {
       return NextResponse.json({ error: "Missing GEMINI_API_KEY in .env.local" }, { status: 400 })
+    }
+
+    // 0. LIGHTWEIGHT SOURCES-ONLY HYDRATION (for older saved trends missing sources)
+    if (body.mode === "sources") {
+      const rawTitle = sanitizeString(body.title, { maxLength: 300 })
+      const rawCategory = sanitizeString(body.category, { maxLength: 120 }) || "Technology"
+      if (!rawTitle) {
+        return NextResponse.json({ sources: [] })
+      }
+      let hydratedSources: string[] = []
+      if (tavilyKeys.length > 0) {
+        const tavilyData = await searchTavily([`${rawTitle} ${rawCategory} market report analysis`])
+        hydratedSources = tavilyData.sources.slice(0, 6)
+      }
+      if (hydratedSources.length === 0 && typeof searchWithGoogleGrounding === "function") {
+        try {
+          const grounding = await searchWithGoogleGrounding(
+            `Find authoritative market research articles and reports for "${rawTitle}" (${rawCategory}).`,
+          )
+          hydratedSources = Array.from(
+            new Set(
+              (grounding.sources || [])
+                .map((s) => (s?.url || "").trim())
+                .filter((u) => /^https?:\/\//i.test(u)),
+            ),
+          ).slice(0, 6)
+        } catch {}
+      }
+      if (hydratedSources.length === 0) {
+        hydratedSources = await fetchFreeWebSources(rawTitle, rawCategory)
+      }
+      return NextResponse.json({ sources: hydratedSources })
     }
 
     // 1. BOOTSTRAP SEEDS ONLY (Progressive trend generation)
@@ -220,6 +306,11 @@ Return ONLY a clean JSON object with this exact schema:
         .filter((u: unknown): u is string => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
         .map((u: string) => u.trim())
         .slice(0, 6)
+    }
+
+    // Zero-quota-limit free web source fallback (Google News RSS + Wikipedia) so generated trends always have clickable links
+    if (sources.length === 0) {
+      sources = await fetchFreeWebSources(title, category)
     }
 
     const detailPrompt = `Conduct a comprehensive strategic and market analysis regarding this innovation trend:

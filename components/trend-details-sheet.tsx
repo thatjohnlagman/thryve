@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { normalizeDetailedResearch } from "@/lib/trend-research"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, Plus, Minus } from "lucide-react"
@@ -209,6 +209,38 @@ export function TrendDetailsSheet({
   detailedResearch: rawDetailedResearch,
   sources = [],
 }: TrendDetailsSheetProps) {
+  const [hydratedSources, setHydratedSources] = useState<string[]>([])
+  const [loadingSources, setLoadingSources] = useState(false)
+  const effectiveSources = sources.length > 0 ? sources : hydratedSources
+
+  useEffect(() => {
+    setHydratedSources([])
+  }, [trendTitle])
+
+  useEffect(() => {
+    if (!open || sources.length > 0 || !trendTitle) return
+    let cancelled = false
+    setLoadingSources(true)
+    fetch("/api/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "sources", title: trendTitle, category: trendCategory || "Technology" }),
+    })
+      .then((res) => (res.ok ? res.json() : { sources: [] }))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.sources) && data.sources.length > 0) {
+          setHydratedSources(data.sources)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSources(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, sources.length, trendTitle, trendCategory])
+
   const detailedResearch = useMemo(
     () =>
       normalizeDetailedResearch(rawDetailedResearch, {
@@ -286,6 +318,10 @@ export function TrendDetailsSheet({
             />
           ))}
         </Stack>
+      ) : loadingSources ? (
+        <Typography variant="caption" sx={{ color: "text.secondary", fontStyle: "italic" }}>
+          Finding verified sources...
+        </Typography>
       ) : (
         <Typography variant="caption" sx={{ color: "text.disabled", fontStyle: "italic" }}>
           No external sources were attached to this saved trend.
@@ -418,7 +454,7 @@ export function TrendDetailsSheet({
                   </div>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getSectionSources(sources, 0, 3)} />
+              <SourcesSection sectionSources={getSectionSources(effectiveSources, 0, 3)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -655,7 +691,7 @@ export function TrendDetailsSheet({
                   </Box>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getSectionSources(sources, 1, 2)} />
+              <SourcesSection sectionSources={getSectionSources(effectiveSources, 1, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -776,7 +812,7 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getSectionSources(sources, 3, 2)} />
+              <SourcesSection sectionSources={getSectionSources(effectiveSources, 3, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -902,7 +938,7 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getSectionSources(sources, 2, 2)} />
+              <SourcesSection sectionSources={getSectionSources(effectiveSources, 2, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -982,18 +1018,18 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getSectionSources(sources, 0, 3)} />
+              <SourcesSection sectionSources={getSectionSources(effectiveSources, 0, 3)} />
             </AccordionDetails>
           </StyledAccordion>
 
           {/* All Sources */}
-          {sources.length > 0 && (
+          {effectiveSources.length > 0 && (
             <Paper sx={{ p: 3, borderRadius: 2, mt: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, color: brand, mb: 2 }}>
                 Research Sources
               </Typography>
               <Grid container spacing={1}>
-                {sources.map((url, i) => (
+                {effectiveSources.map((url, i) => (
                   <Grid item xs={12} sm={6} md={4} key={i}>
                     <Chip
                       label={getSourceName(url)}
