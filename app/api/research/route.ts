@@ -1,46 +1,23 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { generateWithFallback } from "@/lib/gemini"
 import { guardTextInput, sanitizeString } from "@/lib/security"
+import { getTavilyApiKeys, searchTavilyWithRotation } from "@/lib/tavily"
+import { getRequestCustomKeys, runWithRequestCustomKeys } from "@/lib/server-key-context"
+import { normalizeDetailedResearch } from "@/lib/trend-research"
 
 export const maxDuration = 60
 
 interface ResearchResponse {
-  detailed_research: {
-    market_need: string
-    key_metrics: string[]
-    competitive_advantage: string
-    regulatory_considerations: string
-    implementation_complexity: string
-    target_demographics: string[]
-  }
+  detailed_research: ReturnType<typeof normalizeDetailedResearch>
   prototype_prompt: string
   sources: string[]
 }
 
-async function searchTavily(queries: string[], apiKey: string): Promise<{ text: string; sources: string[] }> {
-  const endpoint = "https://api.tavily.com/search"
-  const fetches = queries.map(async (q) => {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          query: q,
-          search_depth: "advanced",
-          max_results: 5,
-        }),
-      })
-      if (!res.ok) return { results: [] }
-      return await res.json()
-    } catch {
-      return { results: [] }
-    }
+async function searchTavily(queries: string[]): Promise<{ text: string; sources: string[] }> {
+  const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
+    searchDepth: "advanced",
+    maxResults: 5,
   })
-
-  const results = await Promise.all(fetches)
   const snippets: string[] = []
   const sources: string[] = []
   const seen = new Set<string>()
@@ -62,12 +39,17 @@ async function searchTavily(queries: string[], apiKey: string): Promise<{ text: 
 }
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     const body = await request.json().catch(() => ({}))
 
     const GEMINI_API_KEY =
-      process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY_2
-    const TAVILY_API_KEY = process.env.TAVILY_API_KEY
+      process.env.GEMINI_API_KEY ||
+      process.env.GEMINI_API_KEYS ||
+      process.env.GEMINI_API_KEY_2 ||
+      process.env.GEMINI_API_KEY_3 ||
+      getRequestCustomKeys().gemini[0]
+    const tavilyKeys = getTavilyApiKeys()
 
     if (!GEMINI_API_KEY) {
       return NextResponse.json({ error: "Missing GEMINI_API_KEY in .env.local" }, { status: 400 })
@@ -107,8 +89,8 @@ export async function POST(request: NextRequest) {
 
       console.log("[/api/research seeds] Searching Tavily for topic:", searchTopic || "General Technology")
       let searchContext = ""
-      if (TAVILY_API_KEY) {
-        const tavilyData = await searchTavily(queries, TAVILY_API_KEY)
+      if (tavilyKeys.length > 0) {
+        const tavilyData = await searchTavily(queries)
         searchContext = tavilyData.text
       }
 
@@ -193,8 +175,8 @@ Return ONLY a clean JSON object with this exact schema:
     let searchContext = ""
     let sources: string[] = []
 
-    if (TAVILY_API_KEY) {
-      const tavilyData = await searchTavily(queries, TAVILY_API_KEY)
+    if (tavilyKeys.length > 0) {
+      const tavilyData = await searchTavily(queries)
       searchContext = tavilyData.text
       sources = tavilyData.sources.slice(0, 6)
     }
@@ -206,15 +188,60 @@ Category: ${category}
 Research context & sources:
 ${searchContext || "Analyze based on modern product architecture, user demand, and market dynamics."}
 
-Return ONLY a clean JSON object strictly conforming to:
+Return ONLY a clean JSON object strictly conforming to this complete schema (fill every field with concise, concrete, specific insights — no placeholders):
 {
   "detailed_research": {
     "market_need": "string (in-depth description of user pain points and market demand)",
-    "key_metrics": ["string", "string", "string", "string"],
+    "key_metrics": ["string", "string", "string"],
     "competitive_advantage": "string (key differentiators and competitive moat)",
     "regulatory_considerations": "string (compliance, privacy, data governance, and security standards)",
     "implementation_complexity": "High" | "Medium" | "Low",
-    "target_demographics": ["string", "string", "string"]
+    "target_demographics": ["string", "string", "string"],
+    "keyInsights": {
+      "summary": "string (2-3 sentence researched market insight)",
+      "interpretation": "string (2-3 sentence strategic business and product implication)"
+    },
+    "businessImpact": {
+      "customerSatisfactionIncrease": "string (specific UX, speed, or user retention impact)",
+      "revenueGrowthPotential": "string (concrete monetization, conversion, or expansion uplift)",
+      "marketCoverageExpansion": "string (new customer segments or workflows unlocked)"
+    },
+    "businessModel": {
+      "revenueModel": "string (pricing tiers, SaaS/usage/enterprise monetization model)",
+      "keyCustomers": ["string", "string", "string"],
+      "valuePropositions": ["string", "string", "string"],
+      "keyPartnerships": ["string", "string", "string"],
+      "strategicAlignment": "string (how product teams capture durable market advantage)",
+      "risks": ["string", "string", "string"],
+      "riskMitigation": ["string", "string", "string"]
+    },
+    "marketValidation": {
+      "targetMarketSize": "string (TAM/SAM or market size data)",
+      "adoptionRate": "string (current buyer and user adoption pace)",
+      "revenueOpportunity": "string (commercial opportunity & willingness to pay)"
+    },
+    "competitiveAnalysis": {
+      "currentState": "string (how incumbents solve this today and their gaps)",
+      "competitivePosition": "string (clear strategic differentiation & moat)",
+      "marketWindow": "string (timing & ecosystem tailwinds)",
+      "competitors": ["string", "string", "string"]
+    },
+    "implementationDetails": {
+      "technicalRequirements": "string (architecture, APIs, data pipelines, AI components)",
+      "developmentTime": "string (MVP and production timeline)",
+      "investmentNeeded": "string (team scope & infrastructure investment)",
+      "riskFactors": ["string", "string", "string"]
+    },
+    "successMetrics": {
+      "targetKPIs": ["string", "string", "string"],
+      "pilotStrategy": "string (recommended phased beta/rollout plan)",
+      "roiTimeline": "string (expected payback period)"
+    },
+    "supportingEvidence": {
+      "caseStudies": ["string", "string"],
+      "localContext": "string (global & regional market readiness context)",
+      "regulatory": "string (compliance, privacy, and security considerations)"
+    }
   },
   "prototype_prompt": "string (A detailed specification prompt for building a modern web/mobile prototype application that addresses this trend)"
 }`
@@ -233,15 +260,17 @@ Return ONLY a clean JSON object strictly conforming to:
       console.warn("[/api/research] Detail parse error:", err)
     }
 
+    const baseDetail = parsedDetail.detailed_research || {
+      market_need: "Expanding demand for automated, intelligent digital solutions.",
+      key_metrics: ["Expected 30% YoY adoption", "40% efficiency improvement"],
+      competitive_advantage: "High user engagement, intuitive UX, and proprietary data workflows.",
+      regulatory_considerations: "Compliant with international data privacy and security standards.",
+      implementation_complexity: "Medium",
+      target_demographics: ["End users & professionals", "Growing business teams"],
+    }
+
     const resp: ResearchResponse = {
-      detailed_research: parsedDetail.detailed_research || {
-        market_need: "Expanding demand for automated, intelligent digital solutions.",
-        key_metrics: ["Expected 30% YoY adoption", "40% efficiency improvement"],
-        competitive_advantage: "High user engagement, intuitive UX, and proprietary data workflows.",
-        regulatory_considerations: "Compliant with international data privacy and security standards.",
-        implementation_complexity: "Medium",
-        target_demographics: ["End users & professionals", "Growing business teams"],
-      },
+      detailed_research: normalizeDetailedResearch(baseDetail, { title, category }),
       prototype_prompt:
         parsedDetail.prototype_prompt ||
         `Design a modern, intuitive, responsive user interface for ${title} with real-time interactivity, analytics dashboards, and frictionless workflows.`,
@@ -253,4 +282,5 @@ Return ONLY a clean JSON object strictly conforming to:
     console.error("[/api/research] Error:", err)
     return NextResponse.json({ error: err?.message || "Research generation failed" }, { status: 500 })
   }
+  })
 }

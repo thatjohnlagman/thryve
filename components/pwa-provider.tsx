@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { getClientCustomKeyHeaders } from "@/lib/custom-api-keys"
 import { WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { supabase } from "@/lib/supabase"
@@ -31,6 +32,42 @@ export function PwaProvider() {
   const wasOfflineRef = useRef(false)
   const warmedRef = useRef(false)
   const [showOfflineBanner, setShowOfflineBanner] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const w = window as unknown as { __thryveFetchPatched?: boolean }
+    if (w.__thryveFetchPatched) return
+    w.__thryveFetchPatched = true
+    const originalFetch = window.fetch.bind(window)
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const rawUrl =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url
+        const isSameOriginApi =
+          rawUrl.startsWith("/api/") ||
+          rawUrl.startsWith(`${window.location.origin}/api/`)
+        if (isSameOriginApi) {
+          const customHeaders = getClientCustomKeyHeaders()
+          if (Object.keys(customHeaders).length > 0) {
+            const headers = new Headers(
+              init?.headers ?? (input instanceof Request ? input.headers : undefined),
+            )
+            for (const [k, v] of Object.entries(customHeaders)) {
+              if (!headers.has(k)) headers.set(k, v)
+            }
+            return originalFetch(input, { ...init, headers })
+          }
+        }
+      } catch {
+        // Fallback to default fetch if URL/header parsing fails
+      }
+      return originalFetch(input, init)
+    }
+  }, [])
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return

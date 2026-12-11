@@ -1078,6 +1078,16 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
                         <span>Ask Yve</span>
                       </Button>
                       <Button
+                        onClick={() => handleRetryPrototype(prototype)}
+                        disabled={retryingId === prototype.id}
+                        variant="outline"
+                        size="icon"
+                        title="Regenerate Prototype with AI"
+                        className="h-9 w-9 border-gray-200 text-gray-600 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
+                      >
+                        <RefreshCw className={`w-4 h-4 ${retryingId === prototype.id ? "animate-spin" : ""}`} />
+                      </Button>
+                      <Button
                         onClick={() => setSharePrototype(prototype)}
                         variant="outline"
                         size="icon"

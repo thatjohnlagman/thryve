@@ -1,7 +1,8 @@
 "use client"
 
 import type React from "react"
-import { useState, useRef } from "react"
+import { useMemo, useRef, useState } from "react"
+import { normalizeDetailedResearch } from "@/lib/trend-research"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, Plus, Minus } from "lucide-react"
 import Accordion from "@mui/material/Accordion"
@@ -187,51 +188,14 @@ function getSourceName(url: string): string {
   }
 }
 
-// Helper function to get random sources for each section
-function getRandomSources(sources: string[], count = 2): string[] {
+// Deterministic slice so sources don't reshuffle on accordion re-renders
+function getSectionSources(sources: string[], startIndex: number, count = 2): string[] {
   if (sources.length <= count) return sources
-  const shuffled = [...sources].sort(() => 0.5 - Math.random())
-  return shuffled.slice(0, count)
-}
-
-// Helper function to generate business impact insights
-const generateBusinessImpactInsight = (
-  type: "satisfaction" | "revenue" | "coverage",
-  trendTitle: string,
-  research: any,
-) => {
-  // Check if AI-generated business impact data exists from research
-  if (research?.businessImpact) {
-    switch (type) {
-      case "satisfaction":
-        return (
-          research.businessImpact.customerSatisfactionIncrease ||
-          "Customer satisfaction impact will be analyzed during deep research."
-        )
-      case "revenue":
-        return (
-          research.businessImpact.revenueGrowthPotential ||
-          "Revenue growth potential will be calculated during deep research."
-        )
-      case "coverage":
-        return (
-          research.businessImpact.marketCoverageExpansion ||
-          "Market coverage expansion will be assessed during deep research."
-        )
-    }
+  const out: string[] = []
+  for (let i = 0; i < count; i++) {
+    out.push(sources[(startIndex + i) % sources.length])
   }
-
-  // Fallback if no AI-generated data available yet
-  switch (type) {
-    case "satisfaction":
-      return "Customer satisfaction impact will be analyzed during deep research."
-    case "revenue":
-      return "Revenue growth potential will be calculated during deep research."
-    case "coverage":
-      return "Market coverage expansion will be assessed during deep research."
-    default:
-      return "Impact analysis will be generated during comprehensive research."
-  }
+  return out
 }
 
 export function TrendDetailsSheet({
@@ -242,9 +206,19 @@ export function TrendDetailsSheet({
   trendInterpretation,
   trendCategory,
   trendImpact,
-  detailedResearch,
+  detailedResearch: rawDetailedResearch,
   sources = [],
 }: TrendDetailsSheetProps) {
+  const detailedResearch = useMemo(
+    () =>
+      normalizeDetailedResearch(rawDetailedResearch, {
+        title: trendTitle,
+        category: trendCategory,
+        summary: trendSummary,
+        interpretation: trendInterpretation,
+      }),
+    [rawDetailedResearch, trendTitle, trendCategory, trendSummary, trendInterpretation],
+  )
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     insights: true,
     business: false,
@@ -347,7 +321,7 @@ export function TrendDetailsSheet({
               <h1 className="text-2xl font-bold mb-3">{trendTitle}</h1>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Chip
-                  label="Market Research"
+                  label={trendCategory || "Technology"}
                   size="small"
                   sx={{
                     backgroundColor: "rgba(255,255,255,0.2)",
@@ -356,16 +330,7 @@ export function TrendDetailsSheet({
                   }}
                 />
                 <Chip
-                  label="Product Strategy"
-                  size="small"
-                  sx={{
-                    backgroundColor: "rgba(255,255,255,0.2)",
-                    color: "white",
-                    fontWeight: 500,
-                  }}
-                />
-                <Chip
-                  label="Philippines"
+                  label={`${trendImpact || "Medium"} Impact`}
                   size="small"
                   sx={{
                     backgroundColor: "rgba(255,255,255,0.2)",
@@ -421,7 +386,7 @@ export function TrendDetailsSheet({
                   <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
                     <p className="text-sm font-medium text-blue-900 mb-1">Key Insight</p>
                     <p className="text-sm text-blue-800">
-                      {trendSummary || "AI will summarize market validation here."}
+                      {detailedResearch.keyInsights.summary}
                     </p>
                   </div>
                 </Grid>
@@ -443,11 +408,11 @@ export function TrendDetailsSheet({
                   </Typography>
                   <div className="bg-amber-50 p-3 rounded-lg border border-amber-100">
                     <p className="text-sm font-medium text-amber-900 mb-1">Business Implication</p>
-                    <p className="text-sm text-amber-800">{trendInterpretation || "Insights will appear here."}</p>
+                    <p className="text-sm text-amber-800">{detailedResearch.keyInsights.interpretation}</p>
                   </div>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getRandomSources(sources, 3)} />
+              <SourcesSection sectionSources={getSectionSources(sources, 0, 3)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -500,8 +465,7 @@ export function TrendDetailsSheet({
                             Customer Satisfaction Impact
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {detailedResearch?.businessImpact?.customerSatisfactionIncrease ||
-                              generateBusinessImpactInsight("satisfaction", trendTitle, detailedResearch)}
+                            {detailedResearch.businessImpact.customerSatisfactionIncrease}
                           </Typography>
                         </Box>
                       </Grid>
@@ -518,8 +482,7 @@ export function TrendDetailsSheet({
                             Revenue Growth Potential
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {detailedResearch?.businessImpact?.revenueGrowthPotential ||
-                              generateBusinessImpactInsight("revenue", trendTitle, detailedResearch)}
+                            {detailedResearch.businessImpact.revenueGrowthPotential}
                           </Typography>
                         </Box>
                       </Grid>
@@ -536,8 +499,7 @@ export function TrendDetailsSheet({
                             Market Coverage Expansion
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {detailedResearch?.businessImpact?.marketCoverageExpansion ||
-                              generateBusinessImpactInsight("coverage", trendTitle, detailedResearch)}
+                            {detailedResearch.businessImpact.marketCoverageExpansion}
                           </Typography>
                         </Box>
                       </Grid>
@@ -687,7 +649,7 @@ export function TrendDetailsSheet({
                   </Box>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getRandomSources(sources, 2)} />
+              <SourcesSection sectionSources={getSectionSources(sources, 1, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -808,7 +770,7 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getRandomSources(sources, 2)} />
+              <SourcesSection sectionSources={getSectionSources(sources, 3, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -934,7 +896,7 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getRandomSources(sources, 2)} />
+              <SourcesSection sectionSources={getSectionSources(sources, 2, 2)} />
             </AccordionDetails>
           </StyledAccordion>
 
@@ -987,13 +949,13 @@ export function TrendDetailsSheet({
                 <Grid item xs={12} md={4}>
                   <Paper sx={{ p: 3, borderRadius: 2, height: "100%" }}>
                     <Typography variant="h6" sx={{ fontWeight: 700, color: brand, mb: 2 }}>
-                      Local Context
+                      Market &amp; Regional Context
                     </Typography>
                     <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}>
                       <MapPin size={16} color={brand} style={{ marginTop: 2 }} />
                       <Typography variant="body2" sx={{ lineHeight: 1.6 }}>
                         {detailedResearch?.supportingEvidence?.localContext ||
-                          "Local context details will be available after analysis."}
+                          "Market context details will be available after analysis."}
                       </Typography>
                     </Box>
                   </Paper>
@@ -1014,7 +976,7 @@ export function TrendDetailsSheet({
                   </Paper>
                 </Grid>
               </Grid>
-              <SourcesSection sectionSources={getRandomSources(sources, 3)} />
+              <SourcesSection sectionSources={getSectionSources(sources, 0, 3)} />
             </AccordionDetails>
           </StyledAccordion>
 

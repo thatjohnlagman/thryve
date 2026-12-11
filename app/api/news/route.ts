@@ -1,6 +1,9 @@
 // News aggregation powered by Tavily Search + Gemini Intelligence
 import { NextResponse } from "next/server"
+import { headers } from "next/headers"
 import { generateWithFallback } from "@/lib/gemini"
+import { getTavilyApiKeys, searchTavilyWithRotation } from "@/lib/tavily"
+import { getRequestCustomKeys, runWithRequestCustomKeys } from "@/lib/server-key-context"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -15,13 +18,26 @@ interface NewsItem {
   publishedAt: string
 }
 
-export async function GET() {
+function readSafeRequestHeaders(): Headers | undefined {
   try {
-    const TAVILY_API_KEY = process.env.TAVILY_API_KEY
-    const GEMINI_API_KEY =
-      process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY_2
+    return headers()
+  } catch {
+    return undefined
+  }
+}
 
-    if (!TAVILY_API_KEY || !GEMINI_API_KEY) {
+export async function GET() {
+  return runWithRequestCustomKeys(readSafeRequestHeaders(), async () => {
+  try {
+    const tavilyKeys = getTavilyApiKeys()
+    const GEMINI_API_KEY =
+      process.env.GEMINI_API_KEY ||
+      process.env.GEMINI_API_KEYS ||
+      process.env.GEMINI_API_KEY_2 ||
+      process.env.GEMINI_API_KEY_3 ||
+      getRequestCustomKeys().gemini[0]
+
+    if (tavilyKeys.length === 0 || !GEMINI_API_KEY) {
       return NextResponse.json({
         items: [],
         error: "Missing TAVILY_API_KEY or GEMINI_API_KEY in .env.local",
@@ -37,7 +53,7 @@ export async function GET() {
     ]
 
     console.log("[/api/news] Querying live news with Tavily Search API...")
-    const tavilyResults = await conductTavilySearch(queries, TAVILY_API_KEY, {
+    const tavilyResults = await conductTavilySearch(queries, {
       perQueryMaxResults: 4,
       totalCharsLimit: 14000,
     })
@@ -132,47 +148,22 @@ Return ONLY the raw JSON array without markdown formatting.`
     console.error("[/api/news] Error fetching news:", error)
     return NextResponse.json({ items: [], error: error.message || "Failed to load news" })
   }
+  })
 }
 
 async function conductTavilySearch(
   queries: string[],
-  apiKey: string,
   opts?: { perQueryMaxResults?: number; totalCharsLimit?: number }
 ): Promise<{ articles: Array<{ title: string; url: string; snippet: string }>; sources: string[] }> {
-  const endpoint = "https://api.tavily.com/search"
   const perQueryMaxResults = opts?.perQueryMaxResults ?? 4
   const totalCharsLimit = opts?.totalCharsLimit ?? 14000
 
-  const fetches = queries.map(async (q) => {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          query: q,
-          search_depth: "advanced",
-          include_answer: false,
-          include_raw_content: false,
-          max_results: perQueryMaxResults,
-        }),
-      })
-
-      if (!res.ok) {
-        console.warn(`[Tavily News] Query "${q}" returned status ${res.status}`)
-        return { results: [] }
-      }
-
-      return await res.json()
-    } catch (err) {
-      console.warn(`[Tavily News] Fetch error for query "${q}":`, err)
-      return { results: [] }
-    }
+  const { rawResultsPerQuery: results } = await searchTavilyWithRotation(queries, {
+    searchDepth: "advanced",
+    maxResults: perQueryMaxResults,
+    includeAnswer: false,
+    includeRawContent: false,
   })
-
-  const results = await Promise.all(fetches)
   const articles: Array<{ title: string; url: string; snippet: string }> = []
   const sources: string[] = []
   const seenUrls = new Set<string>()

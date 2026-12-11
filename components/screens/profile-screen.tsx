@@ -10,10 +10,7 @@ import {
   HelpCircle,
   LogOut,
   ChevronRight,
-  HardDriveDownload,
-  CheckCircle2,
-  RefreshCw,
-  RotateCcw,
+  KeyRound,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +19,8 @@ import { Switch } from "@/components/ui/switch"
 import { Slider } from "@/components/ui/slider"
 import { supabase } from "@/lib/supabase"
 import { readProfilePrefs, writeProfilePrefs } from "@/lib/profile-prefs"
+import { getClientCustomKeyHeaders } from "@/lib/custom-api-keys"
+import { PwaKeysPanel, type SystemKeysStatusResponse } from "@/components/pwa-keys-panel"
 import {
   OFFLINE_CACHE_EVENT,
   type OfflineReadinessSummary,
@@ -58,7 +57,7 @@ export function ProfileScreen() {
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState<string | null>(null)
   const [profileLoaded, setProfileLoaded] = useState(false)
-  const [activeModal, setActiveModal] = useState<"profile" | "privacy" | "help" | null>(null)
+  const [activeModal, setActiveModal] = useState<"profile" | "privacy" | "help" | "pwa-keys" | null>(null)
   const [editFirstName, setEditFirstName] = useState("")
   const [editLastName, setEditLastName] = useState("")
   const [savingProfile, setSavingProfile] = useState(false)
@@ -66,6 +65,8 @@ export function ProfileScreen() {
   const [offlineSummary, setOfflineSummary] = useState<OfflineReadinessSummary | null>(null)
   const [syncingOffline, setSyncingOffline] = useState(false)
   const [resettingApp, setResettingApp] = useState(false)
+  const [keysStatus, setKeysStatus] = useState<SystemKeysStatusResponse | null>(null)
+  const [loadingKeys, setLoadingKeys] = useState(false)
 
   useEffect(() => {
     const refreshSummary = () => {
@@ -83,6 +84,32 @@ export function ProfileScreen() {
       window.removeEventListener("online", refreshSummary)
       window.removeEventListener("offline", refreshSummary)
     }
+  }, [])
+
+  const refreshKeysStatus = async () => {
+    if (!isBrowserOnline()) return
+    setLoadingKeys(true)
+    try {
+      const res = await fetch("/api/system/keys-status", {
+        headers: getClientCustomKeyHeaders(),
+        cache: "no-store",
+      })
+      if (res.ok) {
+        const data = (await res.json()) as SystemKeysStatusResponse
+        setKeysStatus(data)
+      }
+    } catch {
+      // Ignore network/offline errors
+    } finally {
+      setLoadingKeys(false)
+    }
+  }
+
+  useEffect(() => {
+    refreshKeysStatus()
+    const handleOnline = () => refreshKeysStatus()
+    window.addEventListener("online", handleOnline)
+    return () => window.removeEventListener("online", handleOnline)
   }, [])
 
   const handleSyncOfflineCache = async () => {
@@ -437,6 +464,24 @@ export function ProfileScreen() {
       ],
     },
     {
+      title: "System & API Keys",
+      items: [
+        {
+          icon: <KeyRound className="w-5 h-5" />,
+          label: "PWA & API Keys",
+          description: keysStatus
+            ? `${offlineSummary?.isComplete ? "Offline Ready" : "Caching"} · Gemini ${keysStatus.gemini.label} · Tavily ${keysStatus.tavily.label}`
+            : `${offlineSummary?.isComplete ? "Offline Ready" : "Offline Cache"} · Gemini & Tavily key rotation`,
+          type: "navigation",
+          onClick: () => {
+            setModalNotice("")
+            setActiveModal("pwa-keys")
+            refreshKeysStatus()
+          },
+        },
+      ],
+    },
+    {
       title: "Support",
       items: [
         {
@@ -559,95 +604,18 @@ export function ProfileScreen() {
         </div>
       ))}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-        <Card className="border-red-200 flex items-center">
-          <CardContent className="p-4 w-full">
-            <Button
-              variant="ghost"
-              className="w-full justify-start text-red-600 hover:text-red-700 hover:bg-red-50"
-              onClick={handleSignOut}
-            >
-              <LogOut className="w-5 h-5 mr-3" />
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-200 md:ml-auto w-full">
-          <CardContent className="p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {offlineSummary?.isComplete ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <HardDriveDownload className="w-4 h-4 text-[#7A1216] shrink-0" />
-                )}
-                <span className="text-sm font-semibold text-gray-900">Offline PWA Cache</span>
-              </div>
-              <span
-                className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                  offlineSummary?.isComplete
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                }`}
-              >
-                {offlineSummary?.isComplete ? "Ready Offline" : "Syncing Cache"}
-              </span>
-            </div>
-
-            {offlineSummary ? (
-              <div className="text-xs text-gray-600 space-y-1">
-                <p>
-                  Shell &amp; Menus:{" "}
-                  <span className="font-medium text-gray-800">
-                    {offlineSummary.swActive && offlineSummary.shellCached ? "Cached" : "Preparing"}
-                  </span>{" "}
-                  · Previews:{" "}
-                  <span className="font-medium text-gray-800">{offlineSummary.previewsCachedCount} cached</span>
-                </p>
-                <p className="text-[11px] text-gray-500">
-                  {offlineSummary.prototypesCount} prototypes · {offlineSummary.utilitiesCount} analytics ·{" "}
-                  {offlineSummary.conversationsCount} chats · {offlineSummary.trendsCount} trends ·{" "}
-                  {offlineSummary.workspacesCount} workspaces
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-gray-500">Checking cached menus and offline bundles...</p>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
-              <span className="text-[11px] text-gray-500">
-                AI generation, uploads &amp; search require internet.
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSyncOfflineCache}
-                  disabled={syncingOffline || resettingApp}
-                  className="h-7 px-2.5 text-xs"
-                >
-                  <RefreshCw className={`w-3 h-3 mr-1 ${syncingOffline ? "animate-spin" : ""}`} />
-                  {syncingOffline ? "Syncing" : "Sync"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleResetPwaApp}
-                  disabled={resettingApp || syncingOffline}
-                  title="Clear cached app shell & reload latest update without recreating shortcut"
-                  className="h-7 px-2.5 text-xs border-red-200 text-[#7A1216] hover:bg-red-50"
-                >
-                  <RotateCcw className={`w-3 h-3 mr-1 ${resettingApp ? "animate-spin" : ""}`} />
-                  {resettingApp ? "Updating..." : "Reset App"}
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <Card className="border-red-200">
+        <CardContent className="p-4">
+          <Button
+            variant="ghost"
+            className="w-full justify-start text-red-600 hover:text-red-700 hover:bg-red-50"
+            onClick={handleSignOut}
+          >
+            <LogOut className="w-5 h-5 mr-3" />
+            Sign out
+          </Button>
+        </CardContent>
+      </Card>
 
       <div className="text-center text-xs text-gray-500 pb-4">Thryve v1.0.0</div>
 
@@ -686,7 +654,38 @@ export function ProfileScreen() {
       )}
 
       <Dialog open={activeModal !== null} onOpenChange={(open) => !open && setActiveModal(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className={
+            activeModal === "pwa-keys"
+              ? "sm:max-w-xl max-h-[85vh] overflow-y-auto"
+              : "sm:max-w-md"
+          }
+        >
+          {activeModal === "pwa-keys" && (
+            <>
+              <DialogHeader>
+                <DialogTitle>PWA &amp; API Key Rotation</DialogTitle>
+                <DialogDescription>
+                  Manage offline app cache and monitor or add Gemini &amp; Tavily keys for automatic limit rotation.
+                </DialogDescription>
+              </DialogHeader>
+              <PwaKeysPanel
+                offlineSummary={offlineSummary}
+                syncingOffline={syncingOffline}
+                resettingApp={resettingApp}
+                onSyncOffline={handleSyncOfflineCache}
+                onResetApp={handleResetPwaApp}
+                keysStatus={keysStatus}
+                loadingKeys={loadingKeys}
+                onRefreshKeys={refreshKeysStatus}
+              />
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setActiveModal(null)}>
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
           {activeModal === "profile" && (
             <>
               <DialogHeader>

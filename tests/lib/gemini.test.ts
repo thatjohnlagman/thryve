@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@google/generative-ai", () => ({
   GoogleGenerativeAI: class {
-    constructor(private apiKey: string) {}
+    constructor(private apiKey: string) { }
     getGenerativeModel(config: { model: string }) {
       state.requested.push(config.model)
       return {
@@ -31,6 +31,8 @@ vi.mock("@google/generative-ai", () => ({
   },
 }))
 
+import { GEMINI_ACTIVE_SLOT_HEADER } from "@/lib/custom-api-keys"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import {
   ACTIVE_GEMINI_MODELS,
   generateInteractiveDashboardUI,
@@ -38,16 +40,17 @@ import {
   generateWithFallback,
   getGeminiApiKeys,
   getGeminiClient,
+  getHealthyGeminiApiKeys,
 } from "@/lib/gemini"
 
 const ok =
   (text: string) =>
-  async () => ({ response: { text: () => text } })
+    async () => ({ response: { text: () => text } })
 const fail =
   (message = "model unavailable") =>
-  async () => {
-    throw new Error(message)
-  }
+    async () => {
+      throw new Error(message)
+    }
 
 /** The full text of the first user turn sent to the model. */
 function firstPrompt(): string {
@@ -229,5 +232,15 @@ describe("Gemini API key rotation", () => {
     await expect(generateWithFallback("hello")).resolves.toBe("rotated ok")
     expect(state.calls.map((c) => c.apiKey)).toEqual(["key-1", "key-2"])
     expect(state.calls[1].model).toBe(ACTIVE_GEMINI_MODELS[0])
+  })
+
+  it("prioritizes the user-chosen slot header key first with failover intact", () => {
+    process.env.GEMINI_API_KEY = "key-1"
+    process.env.GEMINI_API_KEY_2 = "key-2"
+    process.env.GEMINI_API_KEY_3 = "key-3"
+
+    const headers = new Headers({ [GEMINI_ACTIVE_SLOT_HEADER]: "3" })
+    const ordered = runWithRequestCustomKeys(headers, () => getHealthyGeminiApiKeys())
+    expect(ordered).toEqual(["key-3", "key-1", "key-2"])
   })
 })

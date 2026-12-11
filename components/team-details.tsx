@@ -75,6 +75,7 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
   const [showRenameModal, setShowRenameModal] = useState(false)
   const [renameInput, setRenameInput] = useState(team?.name || "")
   const [confirmDeleteWorkspace, setConfirmDeleteWorkspace] = useState(false)
+  const [projectToDelete, setProjectToDelete] = useState<{ id: string; title: string } | null>(null)
   const [attachableItems, setAttachableItems] = useState<{ label: string; title: string; description: string; category: string; url: string }[]>([])
 
   const subscriptionRef = useRef<any>(null)
@@ -1004,7 +1005,7 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleDeleteProject(project.id)}
+                            onClick={() => setProjectToDelete({ id: project.id, title: project.title })}
                             title="Delete project"
                             className="text-gray-400 hover:text-red-600 hover:bg-red-50"
                           >
@@ -1429,6 +1430,21 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
         description="This permanently removes the workspace, projects, announcements, and team chat history."
         onConfirm={handleDeleteWorkspace}
         confirmLabel="Delete Workspace"
+        destructive
+      />
+      <ConfirmDialog
+        open={!!projectToDelete}
+        onOpenChange={(open) => {
+          if (!open) setProjectToDelete(null)
+        }}
+        title="Delete project?"
+        description={`This permanently deletes "${projectToDelete?.title ?? "this project"}" from the workspace. This action cannot be undone.`}
+        onConfirm={() => {
+          if (!projectToDelete) return
+          void handleDeleteProject(projectToDelete.id)
+          setProjectToDelete(null)
+        }}
+        confirmLabel="Delete Project"
         destructive
       />
     </>

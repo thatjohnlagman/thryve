@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { createClient } from "@supabase/supabase-js"
 import { generateInteractiveDashboardUI } from "@/lib/gemini"
 import { markUtilityVersionDeployed } from "@/lib/utility-revisions"
@@ -6,6 +7,7 @@ import { markUtilityVersionDeployed } from "@/lib/utility-revisions"
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
+  return runWithRequestCustomKeys(request.headers, async () => {
   try {
     const { utilityId, fileName, generatedCode, isRedeployment, versionId } = await request.json()
 
@@ -135,4 +137,5 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
+  })
 }
