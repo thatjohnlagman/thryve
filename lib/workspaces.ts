@@ -33,10 +33,71 @@ export const TEAM_GRADIENTS = [
 const META_BUCKET = "utilities-files"
 const META_PATH = "workspaces/meta.json"
 
-/** Create a Supabase admin client when credentials are available. */
+export const TEAM_LEAD_ROLE = "Team Lead"
+export const TEAM_MEMBER_ROLE = "Team Member"
+
+export interface ActiveTeamMembership {
+  id: string
+  role: string
+  is_active: boolean
+}
+
+/** True when a persisted team role carries administrative privileges. */
+export function isTeamLeadRole(role?: string | null): boolean {
+  const normalized = (role || "").trim().toLowerCase()
+  return (
+    normalized === "team lead" ||
+    normalized === "group creator" ||
+    normalized === "lead" ||
+    normalized === "owner" ||
+    normalized === "admin"
+  )
+}
+
+/** Collapse persisted role variants into the two roles the app supports. */
+export function normalizeTeamRole(role?: string | null): string {
+  return isTeamLeadRole(role) ? TEAM_LEAD_ROLE : TEAM_MEMBER_ROLE
+}
+
+/**
+ * Look up the caller's *active* membership in a team.
+ *
+ * Team reads and writes go through the service-role client (which bypasses RLS),
+ * so every route must call this before touching team-scoped data.
+ */
+export async function getActiveTeamMembership(
+  supabase: SupabaseClient,
+  teamId: string,
+  userId: string,
+): Promise<ActiveTeamMembership | null> {
+  if (!teamId || !userId) return null
+
+  const { data, error } = await supabase
+    .from("team_members")
+    .select("id, role, is_active")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .maybeSingle()
+
+  if (error || !data) return null
+
+  return {
+    id: data.id,
+    role: normalizeTeamRole(data.role),
+    is_active: data.is_active !== false,
+  }
+}
+
+/**
+ * Create the service-role Supabase client used for workspace reads/writes.
+ *
+ * Deliberately does not fall back to the anon key: server-side workspace code
+ * bypasses RLS, so it must only run with the service-role credential.
+ */
 export function getWorkspacesAdminClient(): SupabaseClient | null {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!supabaseUrl || !serviceRoleKey || supabaseUrl.includes("placeholder")) {
     return null
   }

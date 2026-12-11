@@ -1,7 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server"
+import type { SupabaseClient } from "@supabase/supabase-js"
 import {
   TEAM_GRADIENTS,
+  TEAM_LEAD_ROLE,
+  TEAM_MEMBER_ROLE,
   generateInviteCode,
+  getActiveTeamMembership,
+  isTeamLeadRole,
   loadProfilesMap,
   loadWorkspacesMeta,
   resolveWorkspaceUser,
@@ -15,6 +20,24 @@ const LEADER_ROLE_RE = /^(group creator|team lead|leader|owner|admin|creator)$/i
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
+const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+const notATeamMember = () => NextResponse.json({ error: "Not a team member" }, { status: 403 })
+const teamLeadRequired = () => NextResponse.json({ error: "Team lead access required" }, { status: 403 })
+
+/** Resolve an active membership or return the 403 response to send. */
+async function resolveMembership(supabase: SupabaseClient, teamId: string, userId: string) {
+  const membership = await getActiveTeamMembership(supabase, teamId, userId)
+  return membership ? { membership, error: null as null } : { membership: null, error: notATeamMember() }
+}
+
+/** Resolve an active lead membership or return the 403 response to send. */
+async function resolveLeadMembership(supabase: SupabaseClient, teamId: string, userId: string) {
+  const membership = await getActiveTeamMembership(supabase, teamId, userId)
+  if (!membership) return { membership: null, error: notATeamMember() }
+  if (!isTeamLeadRole(membership.role)) return { membership: null, error: teamLeadRequired() }
+  return { membership, error: null as null }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const supabase = getWorkspacesAdminClient()
@@ -23,17 +46,25 @@ export async function GET(request: NextRequest) {
     }
 
     const user = await resolveWorkspaceUser(request, supabase)
-    const meta = await loadWorkspacesMeta(supabase)
+    if (!user) {
+      return unauthorized()
+    }
+
     const { searchParams } = new URL(request.url)
     const teamId = searchParams.get("teamId")
 
-    // Team details bundle
+    // Team details bundle — only active members may read it.
     if (teamId) {
+      const { membership, error: membershipError } = await resolveMembership(supabase, teamId, user.id)
+      if (membershipError || !membership) return membershipError ?? notATeamMember()
+
+      const meta = await loadWorkspacesMeta(supabase)
+
       const [{ data: teamRow }, { data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
         supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
         supabase.from("team_announcements").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_projects").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
-        supabase.from("team_members").select("*").eq("team_id", teamId),
+        supabase.from("team_members").select("*").eq("team_id", teamId).eq("is_active", true),
         supabase
           .from("team_chat_messages")
           .select("*")
@@ -86,7 +117,7 @@ export async function GET(request: NextRequest) {
           const prof = m.user_id ? profilesMap[m.user_id] : null
           const isMemberCreator = Boolean(
             (teamRow?.created_by && m.user_id && m.user_id === teamRow.created_by) ||
-              LEADER_ROLE_RE.test(String(m.role || "")),
+              /^group creator$/i.test(String(m.role || "")),
           )
           return {
             id: m.id,
@@ -106,18 +137,10 @@ export async function GET(request: NextRequest) {
           user: prof?.name || "Workspace Member",
           message: m.message,
           timestamp: new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          isUser: user ? m.user_id === user.id : m.user_id === null,
+          isUser: m.user_id === user.id,
           created_at: m.created_at,
         }
       })
-
-      const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
-      const isTeamLeadMember = Boolean(
-        user?.id &&
-          (members || []).some((m: any) => m.user_id === user.id && LEADER_ROLE_RE.test(String(m.role || ""))),
-      )
-      const isGuestCreator = Boolean(!user && teamRow && teamRow.created_by === null)
-      const isLeader = isCreator || isTeamLeadMember || isGuestCreator
 
       return NextResponse.json({
         success: true,
@@ -125,41 +148,43 @@ export async function GET(request: NextRequest) {
         projects: formattedProjects,
         members: formattedMembers,
         messages: formattedMessages,
-        currentUserId: user?.id || null,
+        currentUserId: user.id,
+        currentUserRole: membership.role,
+        isLead: isTeamLeadRole(membership.role),
         teamCreatedBy: teamRow?.created_by || null,
-        isLeader,
+        isLeader: isTeamLeadRole(membership.role),
       })
     }
 
-    // List user's workspaces (memberships + created teams)
-    let teamRows: any[] = []
-    if (user) {
-      const [{ data: memberships }, { data: createdTeams }] = await Promise.all([
-        supabase.from("team_members").select("team_id").eq("user_id", user.id),
-        supabase.from("teams").select("*").eq("created_by", user.id),
-      ])
+    const meta = await loadWorkspacesMeta(supabase)
 
-      const memberTeamIds = (memberships || []).map((m) => m.team_id)
-      let joinedTeams: any[] = []
-      if (memberTeamIds.length > 0) {
-        const { data } = await supabase.from("teams").select("*").in("id", memberTeamIds)
-        joinedTeams = data || []
-      }
+    // List only workspaces the user actively belongs to (or owns).
+    const [{ data: memberships }, { data: createdTeams }] = await Promise.all([
+      supabase.from("team_members").select("team_id, role").eq("user_id", user.id).eq("is_active", true),
+      supabase.from("teams").select("*").eq("created_by", user.id),
+    ])
 
-      const combined = new Map<string, any>()
-      for (const t of [...joinedTeams, ...(createdTeams || [])]) {
-        combined.set(t.id, t)
-      }
-      teamRows = Array.from(combined.values())
-    } else {
-      const { data: guestTeams } = await supabase.from("teams").select("*").is("created_by", null)
-      teamRows = guestTeams || []
+    const memberTeamIds = (memberships || []).map((m) => m.team_id)
+    let joinedTeams: any[] = []
+    if (memberTeamIds.length > 0) {
+      const { data } = await supabase.from("teams").select("*").in("id", memberTeamIds)
+      joinedTeams = data || []
     }
+
+    const combined = new Map<string, any>()
+    for (const t of [...joinedTeams, ...(createdTeams || [])]) {
+      combined.set(t.id, t)
+    }
+    const teamRows: any[] = Array.from(combined.values())
 
     const teamIds = teamRows.map((t) => t.id)
     let allMembers: any[] = []
     if (teamIds.length > 0) {
-      const { data } = await supabase.from("team_members").select("team_id, user_id").in("team_id", teamIds)
+      const { data } = await supabase
+        .from("team_members")
+        .select("team_id, user_id")
+        .in("team_id", teamIds)
+        .eq("is_active", true)
       allMembers = data || []
     }
 
@@ -220,6 +245,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { action } = body
     const user = await resolveWorkspaceUser(request, supabase)
+    if (!user) {
+      return unauthorized()
+    }
     const meta = await loadWorkspacesMeta(supabase)
 
     if (action === "createTeam") {
@@ -234,7 +262,7 @@ export async function POST(request: NextRequest) {
         .insert({
           name,
           description,
-          created_by: user?.id || null,
+          created_by: user.id,
         })
         .select()
         .single()
@@ -244,15 +272,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: teamError?.message || "Failed to create team" }, { status: 500 })
       }
 
-      if (user?.id) {
-        const { error: memberError } = await supabase.from("team_members").insert({
-          team_id: team.id,
-          user_id: user.id,
-          role: "Group Creator",
-        })
-        if (memberError) {
-          console.error("[Workspaces createTeam] Member insert failed:", memberError)
-        }
+      const { error: memberError } = await supabase.from("team_members").insert({
+        team_id: team.id,
+        user_id: user.id,
+        role: TEAM_LEAD_ROLE,
+      })
+      if (memberError) {
+        console.error("[Workspaces createTeam] Member insert failed:", memberError)
       }
 
       const color = TEAM_GRADIENTS[Math.floor(Math.random() * TEAM_GRADIENTS.length)]
@@ -261,11 +287,10 @@ export async function POST(request: NextRequest) {
         color,
         tag: "Workspace",
         inviteCode,
-        guestCreator: !user,
       }
       await saveWorkspacesMeta(supabase, meta)
 
-      const avatar = user?.name?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || "W"
+      const avatar = user.name?.charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || "W"
       return NextResponse.json({
         success: true,
         team: {
@@ -299,26 +324,24 @@ export async function POST(request: NextRequest) {
       }
       const resolvedTeamId: string = matchedTeam.id
 
-      if (user?.id) {
-        const { data: existing } = await supabase
-          .from("team_members")
-          .select("id")
-          .eq("team_id", resolvedTeamId)
-          .eq("user_id", user.id)
-          .maybeSingle()
+      const { data: existing } = await supabase
+        .from("team_members")
+        .select("id")
+        .eq("team_id", resolvedTeamId)
+        .eq("user_id", user.id)
+        .maybeSingle()
 
-        if (existing) {
-          return NextResponse.json({ error: "You are already a member of this team" }, { status: 400 })
-        }
+      if (existing) {
+        return NextResponse.json({ error: "You are already a member of this team" }, { status: 400 })
+      }
 
-        const { error: memberError } = await supabase.from("team_members").insert({
-          team_id: resolvedTeamId,
-          user_id: user.id,
-          role: "Team Member",
-        })
-        if (memberError) {
-          return NextResponse.json({ error: "Failed to join team" }, { status: 500 })
-        }
+      const { error: memberError } = await supabase.from("team_members").insert({
+        team_id: resolvedTeamId,
+        user_id: user.id,
+        role: TEAM_MEMBER_ROLE,
+      })
+      if (memberError) {
+        return NextResponse.json({ error: "Failed to join team" }, { status: 500 })
       }
 
       const tMeta = meta.teams[resolvedTeamId] || {
@@ -347,11 +370,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "teamId and message are required" }, { status: 400 })
       }
 
+      const { error: membershipError } = await resolveMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       const { data, error } = await supabase
         .from("team_chat_messages")
         .insert({
           team_id: teamId,
-          user_id: user?.id || null,
+          user_id: user.id,
           message,
         })
         .select()
@@ -365,7 +391,7 @@ export async function POST(request: NextRequest) {
         success: true,
         message: {
           id: data.id,
-          user: user?.name || "You",
+          user: user.name || "You",
           message: data.message,
           timestamp: new Date(data.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           isUser: true,
@@ -382,11 +408,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "teamId, title, and description are required" }, { status: 400 })
       }
 
+      const { error: membershipError } = await resolveMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       const { data, error } = await supabase
         .from("team_announcements")
         .insert({
           team_id: teamId,
-          user_id: user?.id || null,
+          user_id: user.id,
           title,
           content: description,
         })
@@ -406,8 +435,8 @@ export async function POST(request: NextRequest) {
           description: data.content,
           content: data.content,
           user: {
-            name: user?.name || "Workspace Member",
-            avatar: (user?.name?.charAt(0) || "W").toUpperCase(),
+            name: user.name || "Workspace Member",
+            avatar: (user.name?.charAt(0) || "W").toUpperCase(),
           },
           timestamp: new Date(data.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         },
@@ -427,6 +456,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "teamId and title are required" }, { status: 400 })
       }
 
+      const { error: membershipError } = await resolveMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       const { data, error } = await supabase
         .from("team_projects")
         .insert({
@@ -434,7 +466,7 @@ export async function POST(request: NextRequest) {
           title,
           description: issue || reason || "Workspace project",
           status: "active",
-          created_by: user?.id || null,
+          created_by: user.id,
         })
         .select()
         .single()
@@ -473,10 +505,27 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "projectId and title are required" }, { status: 400 })
       }
 
+      const { data: existingProject, error: lookupError } = await supabase
+        .from("team_projects")
+        .select("id, team_id")
+        .eq("id", projectId)
+        .maybeSingle()
+
+      if (lookupError) {
+        return NextResponse.json({ error: lookupError.message || "Failed to update project" }, { status: 500 })
+      }
+      if (!existingProject?.team_id) {
+        return NextResponse.json({ error: "Project not found" }, { status: 404 })
+      }
+
+      const { error: membershipError } = await resolveMembership(supabase, existingProject.team_id, user.id)
+      if (membershipError) return membershipError
+
       const { data, error } = await supabase
         .from("team_projects")
         .update({ title, description: issue || reason || "Workspace project" })
         .eq("id", projectId)
+        .eq("team_id", existingProject.team_id)
         .select()
         .single()
 
@@ -499,7 +548,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "teamId and projectId are required" }, { status: 400 })
       }
 
+      const { error: membershipError } = await resolveMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       const { data: teamProjects } = await supabase.from("team_projects").select("id").eq("team_id", teamId)
+      if (!(teamProjects || []).some((row: any) => row.id === projectId)) {
+        return NextResponse.json({ error: "Project not found" }, { status: 404 })
+      }
+
       const nextPin = !currentPinStatus
 
       if (nextPin) {
@@ -520,11 +576,27 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "projectId is required" }, { status: 400 })
       }
 
-      let deleteQuery = supabase.from("team_projects").delete().eq("id", projectId)
-      if (teamId) {
-        deleteQuery = deleteQuery.eq("team_id", teamId)
+      const { data: project, error: lookupError } = await supabase
+        .from("team_projects")
+        .select("id, team_id")
+        .eq("id", projectId)
+        .maybeSingle()
+
+      if (lookupError) {
+        return NextResponse.json({ error: lookupError.message || "Failed to delete project" }, { status: 500 })
       }
-      const { error } = await deleteQuery
+      if (!project?.team_id || (teamId && teamId !== project.team_id)) {
+        return NextResponse.json({ error: "Project not found" }, { status: 404 })
+      }
+
+      const { error: membershipError } = await resolveMembership(supabase, project.team_id, user.id)
+      if (membershipError) return membershipError
+
+      const { error } = await supabase
+        .from("team_projects")
+        .delete()
+        .eq("id", projectId)
+        .eq("team_id", project.team_id)
       if (error) {
         return NextResponse.json({ error: error.message || "Failed to delete project" }, { status: 500 })
       }
@@ -539,15 +611,13 @@ export async function POST(request: NextRequest) {
       if (!teamId) {
         return NextResponse.json({ error: "teamId is required" }, { status: 400 })
       }
-      if (user?.id) {
-        const { error } = await supabase
-          .from("team_members")
-          .delete()
-          .eq("team_id", teamId)
-          .eq("user_id", user.id)
-        if (error) {
-          return NextResponse.json({ error: error.message || "Failed to leave workspace" }, { status: 500 })
-        }
+      const { error } = await supabase
+        .from("team_members")
+        .delete()
+        .eq("team_id", teamId)
+        .eq("user_id", user.id)
+      if (error) {
+        return NextResponse.json({ error: error.message || "Failed to leave workspace" }, { status: 500 })
       }
       return NextResponse.json({ success: true })
     }
@@ -558,6 +628,9 @@ export async function POST(request: NextRequest) {
       if (!teamId || !name) {
         return NextResponse.json({ error: "teamId and name are required" }, { status: 400 })
       }
+      const { error: membershipError } = await resolveLeadMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       const { data, error } = await supabase
         .from("teams")
         .update({ name })
@@ -575,6 +648,9 @@ export async function POST(request: NextRequest) {
       if (!teamId) {
         return NextResponse.json({ error: "teamId is required" }, { status: 400 })
       }
+      const { error: membershipError } = await resolveLeadMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+
       await Promise.all([
         supabase.from("team_chat_messages").delete().eq("team_id", teamId),
         supabase.from("team_announcements").delete().eq("team_id", teamId),
@@ -596,34 +672,22 @@ export async function POST(request: NextRequest) {
       if (!teamId || !memberId) {
         return NextResponse.json({ error: "teamId and memberId are required" }, { status: 400 })
       }
-
-      const [{ data: teamRow }, { data: teamMembers }] = await Promise.all([
-        supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
-        supabase.from("team_members").select("id, user_id, role").eq("team_id", teamId),
-      ])
-
-      const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
-      const isTeamLeadMember = Boolean(
-        user?.id &&
-          (teamMembers || []).some((m: any) => m.user_id === user.id && LEADER_ROLE_RE.test(String(m.role || ""))),
-      )
-      const isGuestCreator = Boolean(!user && (!teamRow || teamRow.created_by === null))
-
-      if (!(isCreator || isTeamLeadMember || isGuestCreator)) {
-        return NextResponse.json(
-          { error: "Only the workspace creator or team lead can remove members" },
-          { status: 403 },
-        )
+      const { membership, error: membershipError } = await resolveLeadMembership(supabase, teamId, user.id)
+      if (membershipError) return membershipError
+      if (membership?.id === memberId) {
+        return NextResponse.json({ error: "Team leads cannot remove themselves" }, { status: 400 })
       }
 
-      const targetMember = (teamMembers || []).find((m: any) => m.id === memberId)
-      if (
-        targetMember &&
-        ((teamRow?.created_by && targetMember.user_id === teamRow.created_by) ||
-          (user?.id && targetMember.user_id === user.id))
-      ) {
+      const [{ data: teamRow }, { data: targetMember }] = await Promise.all([
+        supabase.from("teams").select("created_by").eq("id", teamId).maybeSingle(),
+        supabase.from("team_members").select("user_id").eq("id", memberId).eq("team_id", teamId).maybeSingle(),
+      ])
+      if (targetMember?.user_id === user.id) {
+        return NextResponse.json({ error: "Team leads cannot remove themselves" }, { status: 400 })
+      }
+      if (teamRow?.created_by && targetMember?.user_id === teamRow.created_by) {
         return NextResponse.json(
-          { error: "Cannot remove the workspace creator or yourself. Use Leave Workspace instead." },
+          { error: "Workspace creators cannot be removed" },
           { status: 400 },
         )
       }
