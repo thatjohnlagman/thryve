@@ -12,8 +12,9 @@ import LoginScreen from "@/components/auth/login-screen"
 import RegisterScreen from "@/components/auth/register-screen"
 import { ForgotPasswordScreen } from "@/components/auth/forgot-password-screen"
 import { supabase } from "@/lib/supabase"
-import { User } from "lucide-react"
+import { Bell, User } from "lucide-react"
 import { ProfileScreen } from "@/components/screens/profile-screen"
+import { NotificationsScreen } from "@/components/screens/notifications-screen"
 // Profile lives in sidebar on desktop and toggles native tab view on mobile
 import { OnboardingScreen } from "@/components/onboarding-screen"
 import { HOME_MIN_WEEKLY_TRENDS, shouldRefreshTrends } from "@/lib/trend-refresh"
@@ -26,6 +27,7 @@ import {
   saveCachedTrends,
 } from "@/lib/offline-cache"
 import { toast } from "sonner"
+import { getUnreadNotificationCount, NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications"
 
 type AuthState = "login" | "register" | "forgot-password" | "authenticated" | "loading"
 
@@ -154,6 +156,19 @@ export default function Home() {
     trendsCount: 0,
     timestamp: new Date().toISOString(),
   })
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
+
+  useEffect(() => {
+    const updateUnreadCount = () => setUnreadNotificationCount(getUnreadNotificationCount(debugInfo.userId))
+    updateUnreadCount()
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, updateUnreadCount)
+    window.addEventListener("storage", updateUnreadCount)
+
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, updateUnreadCount)
+      window.removeEventListener("storage", updateUnreadCount)
+    }
+  }, [debugInfo.userId])
 
   useEffect(() => {
     const scrollToContainer = () => {
@@ -576,6 +591,11 @@ export default function Home() {
             <ProfileScreen />
           </div>
         )}
+        {isVisited("notifications") && (
+          <div className={activeTab === "notifications" ? "block min-h-full" : "hidden"} aria-hidden={activeTab !== "notifications"}>
+            <NotificationsScreen userId={debugInfo.userId} onBack={handleNotificationsBack} />
+          </div>
+        )}
       </>
     )
   }
@@ -682,10 +702,26 @@ export default function Home() {
     }
   }
 
+  const handleOpenNotifications = () => {
+    if (activeTab !== "profile" && activeTab !== "notifications") {
+      previousTabRef.current = activeTab
+    }
+    setActiveTab("notifications")
+  }
+
+  const handleNotificationsBack = () => {
+    setActiveTab(previousTabRef.current || "prototypes")
+  }
+
   return (
   <div className="min-h-[100dvh] bg-white lg:bg-gray-50 flex flex-col">
       <div className="lg:flex lg:min-h-screen">
-        <BottomNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+        <BottomNavigation
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          unreadNotificationCount={unreadNotificationCount}
+          onNotificationsClick={handleOpenNotifications}
+        />
 
         <div className="lg:flex-1 flex-1 relative lg:ml-64 flex flex-col h-[100dvh] lg:h-auto">{/* shift content right by sidebar width on desktop */}
           {/* Mobile iOS safe-area status bar shield */}
@@ -697,7 +733,25 @@ export default function Home() {
             style={{ scrollBehavior: "auto" }}
           >
             {/* Mobile profile button inside header scroll flow (never hovers over scrolled switches or Chat Yve actions) */}
-            <div className={`absolute top-3 ${activeTab === "ai-chat" ? "right-14" : "right-4"} z-20 lg:hidden`}>
+            <div className={`absolute top-3 ${activeTab === "ai-chat" ? "right-14" : "right-4"} z-20 flex items-center gap-2 lg:hidden`}>
+              <button
+                type="button"
+                onClick={handleOpenNotifications}
+                aria-label={`Notifications${unreadNotificationCount > 0 ? `, ${unreadNotificationCount} unread` : ""}`}
+                aria-pressed={activeTab === "notifications"}
+                className={`relative rounded-full border p-2 shadow-sm transition-colors active:scale-95 ${
+                  activeTab === "notifications"
+                    ? "border-red-200 bg-red-50 text-red-600"
+                    : "border-gray-200 bg-white/95 text-gray-700 backdrop-blur-sm hover:bg-white"
+                }`}
+              >
+                <Bell size={20} />
+                {unreadNotificationCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[9px] font-bold leading-none text-white">
+                    {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
               <button
                 onClick={handleMobileProfileToggle}
                 aria-label={activeTab === "profile" ? "Close profile" : "Open profile"}

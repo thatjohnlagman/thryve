@@ -34,6 +34,7 @@ import { PrototypeViewAll } from "@/components/prototype-view-all"
 import { V0ChatModal } from "@/components/v0-chat-modal"
 import { createClient } from "@/lib/supabase"
 import { canAutoGenerateMoreToday, notifyIfEnabled } from "@/lib/profile-prefs"
+import { addNotification } from "@/lib/notifications"
 import {
   getCachedAuthUser,
   getCachedPrototypes,
@@ -482,6 +483,15 @@ export function PrototypesScreen({ onNavbarToggle }: PrototypesScreenProps) {
           const prevGenerating = new Set(prev.filter((p) => p.status === "Generating").map((p) => p.id))
           for (const item of nextList) {
             if (prevGenerating.has(item.id) && item.status === "Ready") {
+              addNotification(
+                {
+                  id: `prototype-ready-${item.id}`,
+                  type: "prototype-ready",
+                  title: "Prototype Ready",
+                  description: `"${item.title}" is ready to preview.`,
+                },
+                userId,
+              )
               notifyIfEnabled("Prototype Ready", `"${item.title}" is ready to preview.`, userId)
               toast.success(`"${item.title}" is ready!`)
             }

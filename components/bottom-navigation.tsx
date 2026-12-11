@@ -1,15 +1,22 @@
 "use client"
 
-import { TrendingUp, BarChart3, MessageCircle, Users, Sparkles, User } from "lucide-react"
+import { TrendingUp, BarChart3, MessageCircle, Users, Sparkles, User, Bell } from "lucide-react"
 import { useState, useEffect } from "react"
 import { supabase } from "@/lib/supabase"
 
 interface BottomNavigationProps {
   activeTab: string
   onTabChange: (tab: string) => void
+  unreadNotificationCount: number
+  onNotificationsClick: () => void
 }
 
-export function BottomNavigation({ activeTab, onTabChange }: BottomNavigationProps) {
+export function BottomNavigation({
+  activeTab,
+  onTabChange,
+  unreadNotificationCount,
+  onNotificationsClick,
+}: BottomNavigationProps) {
   // Desktop sidebar now always visible & fixed; no collapsible state.
 
   const tabs = [
@@ -120,19 +127,39 @@ export function BottomNavigation({ activeTab, onTabChange }: BottomNavigationPro
           })}
           {/* Profile tab (desktop) */}
           <div className="hidden lg:block mt-auto pt-4 border-t border-gray-200">
-            <button
-              onClick={() => handleTabChange("profile")}
-              className={`w-full flex items-center gap-3 p-3 xl:p-4 rounded-lg transition-colors text-left ${activeTab === "profile" ? "bg-red-50 border border-red-200" : "hover:bg-gray-50"
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onNotificationsClick}
+                aria-label={`Notifications${unreadNotificationCount > 0 ? `, ${unreadNotificationCount} unread` : ""}`}
+                aria-pressed={activeTab === "notifications"}
+                className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                  activeTab === "notifications"
+                    ? "border-red-200 bg-red-50 text-red-600"
+                    : "border-gray-200 text-gray-600 hover:bg-gray-50"
                 }`}
-            >
-              <div className="w-10 h-10 xl:w-12 xl:h-12 rounded-full bg-red-600 text-white flex items-center justify-center">
-                <User className="w-5 h-5 xl:w-6 xl:h-6" />
-              </div>
-              <div className="flex flex-col items-start">
-                <ProfileName />
-                <span className="text-[10px] sm:text-xs lg:text-[13px] xl:text-sm text-gray-500">View your account</span>
-              </div>
-            </button>
+              >
+                <Bell className="h-5 w-5" />
+                {unreadNotificationCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[9px] font-bold leading-none text-white">
+                    {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => handleTabChange("profile")}
+                className={`w-full flex items-center gap-3 p-3 xl:p-4 rounded-lg transition-colors text-left ${activeTab === "profile" ? "bg-red-50 border border-red-200" : "hover:bg-gray-50"
+                  }`}
+              >
+                <div className="w-10 h-10 xl:w-12 xl:h-12 rounded-full bg-red-600 text-white flex items-center justify-center">
+                  <User className="w-5 h-5 xl:w-6 xl:h-6" />
+                </div>
+                <div className="flex flex-col items-start">
+                  <ProfileName />
+                  <span className="text-[10px] sm:text-xs lg:text-[13px] xl:text-sm text-gray-500">View your account</span>
+                </div>
+              </button>
+            </div>
           </div>
         </div>
       </div>
