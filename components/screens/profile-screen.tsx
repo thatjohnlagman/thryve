@@ -454,7 +454,7 @@ export function ProfileScreen() {
   ]
 
   return (
-    <div className="p-4 pb-24 lg:pb-6 space-y-6 lg:pl-8 lg:pr-8 xl:pl-12 xl:pr-12">
+    <div className="p-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-6 lg:pl-8 lg:pr-8 xl:pl-12 xl:pr-12">
       <div className="mb-6 pr-12 lg:pr-0">
         <h1 className="text-2xl font-bold text-[#7A1216] mb-2">Profile</h1>
         <p className="text-sm text-gray-600">Manage your account and preferences</p>

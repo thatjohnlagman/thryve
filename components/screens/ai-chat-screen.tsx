@@ -1352,7 +1352,7 @@ export function AIChatScreen() {
 
   return (
     <div
-      className="fixed inset-0 flex bg-gray-50 overflow-hidden lg:left-64 lg:w-[calc(100%-16rem)] xl:left-72 xl:w-[calc(100%-18rem)]"
+      className="fixed inset-0 h-[100dvh] flex bg-gray-50 overflow-hidden lg:left-64 lg:w-[calc(100%-16rem)] xl:left-72 xl:w-[calc(100%-18rem)]"
     >
       {isSidebarOpen && (
         <div
@@ -1418,7 +1418,7 @@ export function AIChatScreen() {
             ))}
           </div>
           <div className="flex-1 min-h-0">
-            <div className="h-[calc(100vh-320px)] pb-8 overflow-y-auto">
+            <div className="flex-1 min-h-0 pb-24 lg:pb-8 overflow-y-auto">
               <div className="space-y-3 pr-2">
                 {filteredConversationHistory.length > 0 ? (
                   filteredConversationHistory.map((conversation) => (
@@ -1508,9 +1508,8 @@ export function AIChatScreen() {
       </div>
 
       <div
-        className="flex flex-col w-full overflow-hidden"
+        className="flex flex-col w-full h-full min-h-0 overflow-hidden"
         data-chat-container
-        style={{ height: 'var(--app-height, 100vh)' }}
       >
         <div className="px-4 py-2 bg-white border-b border-gray-100 flex-shrink-0 z-10">
           <div className="flex items-center justify-between">
@@ -2302,7 +2301,7 @@ export function AIChatScreen() {
           </div>
         )}
 
-        <div className="p-5 pb-8 bg-white border-t border-gray-200 flex-shrink-0 mb-16 lg:mb-0">
+        <div className="px-4 py-3 bg-white border-t border-gray-200 flex-shrink-0 mb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:mb-0">
           <div className="flex items-center gap-3 bg-gray-100 rounded-full px-4 py-1.5">
             <button
               onClick={() => fileInputRef.current?.click()}

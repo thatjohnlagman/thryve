@@ -1487,7 +1487,7 @@ Focus on creating a fully functional, production-ready prototype that users can 
         </div>
       </div>
 
-      <div className="px-4 lg:pl-8 xl:pl-12 space-y-6 pb-24 lg:pb-10">{/* extra bottom padding so pagination not hidden behind mobile nav */}
+      <div className="px-4 lg:pl-8 xl:pl-12 space-y-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10">{/* extra bottom padding so content & news are never hidden behind mobile nav */}
         <Card className="shadow-sm border border-gray-200 bg-white">
           <CardContent className="p-4 space-y-4">
             <div className="space-y-1">

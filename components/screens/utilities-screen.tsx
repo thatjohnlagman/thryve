@@ -735,7 +735,7 @@ export function UtilitiesScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-white pb-28 lg:pb-10">
+    <div className="min-h-screen bg-white pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10">
       <div className="px-2 py-5 bg-white">
         <div className="h-16 flex items-center justify-center mb-4">
           <img

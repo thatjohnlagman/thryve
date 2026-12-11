@@ -201,7 +201,7 @@ export function TeamsScreen() {
 
   return (
     <>
-      <div className="bg-white min-h-screen pb-28 lg:pb-10">
+      <div className="bg-white min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10">
         <div className="px-2 py-5 bg-white">
           <div className="h-16 flex items-center justify-center mb-4">
             <img

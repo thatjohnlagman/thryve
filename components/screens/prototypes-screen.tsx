@@ -830,7 +830,7 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
         <div className="w-20 sm:w-24" aria-hidden="true"></div>
       </div>
 
-      <div className="px-4 lg:pl-8 xl:pl-12 pb-28 lg:pb-10 relative z-10">
+      <div className="px-4 lg:pl-8 xl:pl-12 pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10 relative z-10">
         {/* Hero Welcome Card */}
         <div className="mb-6 relative">
           <div className="bg-white rounded-[26px] sm:rounded-[32px] p-5 sm:p-7 md:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.12),0_4px_12px_rgba(0,0,0,0.05)] border border-slate-100/90 relative">

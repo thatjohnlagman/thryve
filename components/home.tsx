@@ -669,11 +669,11 @@ export default function Home() {
   }
 
   return (
-  <div className="min-h-screen bg-white lg:bg-gray-50 flex flex-col">
+  <div className="min-h-[100dvh] bg-white lg:bg-gray-50 flex flex-col">
       <div className="lg:flex lg:min-h-screen">
         <BottomNavigation activeTab={activeTab} onTabChange={setActiveTab} />
 
-        <div className="lg:flex-1 flex-1 relative lg:ml-64 flex flex-col h-screen lg:h-auto">{/* shift content right by sidebar width on desktop */}
+        <div className="lg:flex-1 flex-1 relative lg:ml-64 flex flex-col h-[100dvh] lg:h-auto">{/* shift content right by sidebar width on desktop */}
           {/* Mobile iOS safe-area status bar shield */}
           <div className="h-[env(safe-area-inset-top)] w-full bg-white shrink-0 lg:hidden" />
 
