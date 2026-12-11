@@ -18,6 +18,28 @@ interface NewsItem {
   publishedAt: string
 }
 
+function extractDateFromUrl(url: string): string {
+  const match = url.match(/(?:\/|[-_])(202[0-9])[/-](0[1-9]|1[0-2])[/-](0[1-9]|[12][0-9]|3[01])(?:\/|[-_.]|$)/)
+  if (!match) return ""
+  return `${match[1]}-${match[2]}-${match[3]}`
+}
+
+function normalizePublishedAt(modelDate: string | undefined, verifiedSourceDate?: string): string {
+  const verified = (verifiedSourceDate || "").trim()
+  const candidate = (modelDate || "").trim()
+
+  if (verified && !/^\d{4}$/.test(verified)) {
+    return verified
+  }
+  if (!candidate) return "Recently"
+  // Never allow bare years like "2026" (which JS Date parses as Jan 1, 2026) or hallucinated Jan 1 dates
+  if (/^\d{4}$/.test(candidate)) return "Recently"
+  if (/^\d{4}-01-01(?:T.*)?$/i.test(candidate) || /^jan\.?\s*0?1,?\s*\d{4}$/i.test(candidate)) {
+    return "Recently"
+  }
+  return candidate
+}
+
 function readSafeRequestHeaders(): Headers | undefined {
   try {
     return headers()
@@ -72,7 +94,7 @@ export async function GET() {
 Analyze the real crawled news articles and verified sources below:
 
 [VERIFIED SOURCES & URLS]
-${tavilyResults.articles.map((a, i) => `${i + 1}. Title: ${a.title}\nURL: ${a.url}\nSnippet: ${a.snippet}`).join("\n\n")}
+${tavilyResults.articles.map((a, i) => `${i + 1}. Title: ${a.title}\nURL: ${a.url}\nPublished: ${a.publishedDate || "Unknown"}\nSnippet: ${a.snippet}`).join("\n\n")}
 
 Select the top 6 to 10 most relevant, high-impact developments in AI, digital technology, fintech, and product innovation.
 Return a clean JSON array matching this exact TypeScript structure:
@@ -91,7 +113,7 @@ CRITICAL REQUIREMENTS:
 - "summary": 2-3 sentence executive summary explaining the development, innovation, and strategic industry impact
 - "source": Name of the publication (e.g. Inquirer, BusinessWorld, Rappler, Philstar, BSP)
 - "imageUrl": Leave empty string "" (thumbnails will be enriched)
-- "publishedAt": "Recently", "Today", or date string if mentioned
+- "publishedAt": Use the exact Published date (YYYY-MM-DD) from the source above if known; otherwise return "Recently" (NEVER return a bare year like "2026" or guess "Jan 1, 2026")
 
 Return ONLY the raw JSON array without markdown formatting.`
 
@@ -126,6 +148,13 @@ Return ONLY the raw JSON array without markdown formatting.`
       "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=500&auto=format&fit=crop&q=60",
     ]
 
+    const publishedByUrl = new Map<string, string>()
+    for (const article of tavilyResults.articles) {
+      if (article.publishedDate) {
+        publishedByUrl.set(article.url, article.publishedDate)
+      }
+    }
+
     // Ensure valid authentic URLs and enrich images
     const validItems: NewsItem[] = items
       .filter((item) => item.title && item.url && /^https?:\/\//i.test(item.url))
@@ -138,7 +167,7 @@ Return ONLY the raw JSON array without markdown formatting.`
           item.imageUrl && item.imageUrl.startsWith("http")
             ? item.imageUrl
             : fallbackThumbnails[idx % fallbackThumbnails.length],
-        publishedAt: item.publishedAt || "Recently",
+        publishedAt: normalizePublishedAt(item.publishedAt, publishedByUrl.get(item.url) || extractDateFromUrl(item.url)),
       }))
 
     return NextResponse.json(
@@ -155,7 +184,7 @@ Return ONLY the raw JSON array without markdown formatting.`
 async function conductTavilySearch(
   queries: string[],
   opts?: { perQueryMaxResults?: number; totalCharsLimit?: number }
-): Promise<{ articles: Array<{ title: string; url: string; snippet: string }>; sources: string[] }> {
+): Promise<{ articles: Array<{ title: string; url: string; snippet: string; publishedDate: string }>; sources: string[] }> {
   const perQueryMaxResults = opts?.perQueryMaxResults ?? 4
   const totalCharsLimit = opts?.totalCharsLimit ?? 14000
 
@@ -165,7 +194,7 @@ async function conductTavilySearch(
     includeAnswer: false,
     includeRawContent: false,
   })
-  const articles: Array<{ title: string; url: string; snippet: string }> = []
+  const articles: Array<{ title: string; url: string; snippet: string; publishedDate: string }> = []
   const sources: string[] = []
   const seenUrls = new Set<string>()
 
@@ -182,8 +211,9 @@ async function conductTavilySearch(
 
       const title = (item.title || "").trim()
       const snippet = (item.content || item.snippet || "").trim().slice(0, 400)
+      const publishedDate = String(item.published_date || item.publishedAt || extractDateFromUrl(url) || "").trim()
 
-      articles.push({ title, url, snippet })
+      articles.push({ title, url, snippet, publishedDate })
       totalChars += title.length + snippet.length
 
       if (totalChars >= totalCharsLimit) break

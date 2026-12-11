@@ -136,20 +136,22 @@ function formatNewsDate(dateString: string): string {
   if (!dateString) return ""
 
   try {
-    // Handle various date formats
-    let date: Date
+    const trimmed = dateString.trim()
+    const lower = trimmed.toLowerCase()
 
-    // If it's already a formatted string like "Today", "Yesterday", etc.
+    // Handle relative labels or bare 4-digit years (prevent JS Date("2026") -> "Jan. 01, 2026")
     if (
-      dateString.toLowerCase().includes("today") ||
-      dateString.toLowerCase().includes("yesterday") ||
-      dateString.toLowerCase().includes("ago")
+      lower === "recently" ||
+      lower.includes("today") ||
+      lower.includes("yesterday") ||
+      lower.includes("ago") ||
+      /^\d{4}$/.test(trimmed)
     ) {
-      return dateString
+      return /^\d{4}$/.test(trimmed) ? "Recently" : trimmed
     }
 
     // Try to parse as ISO string or other formats
-    date = new Date(dateString)
+    const date = new Date(trimmed)
 
     // Check if date is valid
     if (isNaN(date.getTime())) {

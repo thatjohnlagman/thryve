@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { generateWithFallback } from "@/lib/gemini"
+import { generateWithFallback, searchWithGoogleGrounding } from "@/lib/gemini"
 import { guardTextInput, sanitizeString } from "@/lib/security"
 import { getTavilyApiKeys, searchTavilyWithRotation } from "@/lib/tavily"
 import { getRequestCustomKeys, runWithRequestCustomKeys } from "@/lib/server-key-context"
@@ -89,9 +89,11 @@ export async function POST(request: NextRequest) {
 
       console.log("[/api/research seeds] Searching Tavily for topic:", searchTopic || "General Technology")
       let searchContext = ""
+      let seedSources: string[] = []
       if (tavilyKeys.length > 0) {
         const tavilyData = await searchTavily(queries)
         searchContext = tavilyData.text
+        seedSources = tavilyData.sources.slice(0, 6)
       }
 
       const existingList =
@@ -139,6 +141,7 @@ Return ONLY a clean JSON object with this exact schema:
       return NextResponse.json({
         seeds,
         generationType: isAutomatic ? "automatic" : "manual",
+        ...(seedSources.length > 0 ? { sources: seedSources } : {}),
       })
     }
 
@@ -180,6 +183,43 @@ Return ONLY a clean JSON object with this exact schema:
       const tavilyData = await searchTavily(queries)
       searchContext = tavilyData.text
       sources = tavilyData.sources.slice(0, 6)
+
+      // Broader single-query retry if the 3 specific queries returned no URLs
+      if (sources.length === 0) {
+        const fallbackTavily = await searchTavily([`${title} ${category}`])
+        if (fallbackTavily.sources.length > 0) {
+          searchContext = fallbackTavily.text
+          sources = fallbackTavily.sources.slice(0, 6)
+        }
+      }
+    }
+
+    // Fallback to Gemini Google Search Grounding when Tavily is unavailable or returned no sources
+    if (sources.length === 0 && typeof searchWithGoogleGrounding === "function") {
+      try {
+        const grounding = await searchWithGoogleGrounding(
+          `Provide recent authoritative market research findings, adoption statistics, and verified web references for the trend "${title}" in the "${category}" space.`,
+        )
+        const groundedUrls = (grounding.sources || [])
+          .map((s) => (s?.url || "").trim())
+          .filter((u) => /^https?:\/\//i.test(u))
+        if (groundedUrls.length > 0) {
+          sources = Array.from(new Set(groundedUrls)).slice(0, 6)
+        }
+        if (!searchContext && grounding.text) {
+          searchContext = grounding.text.slice(0, 6000)
+        }
+      } catch (groundingErr) {
+        console.warn("[/api/research detail] Google Search Grounding fallback failed:", groundingErr)
+      }
+    }
+
+    // Final fallback to verified seed-phase sources if passed by the client
+    if (sources.length === 0 && Array.isArray((body as any).seedSources)) {
+      sources = (body as any).seedSources
+        .filter((u: unknown): u is string => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
+        .map((u: string) => u.trim())
+        .slice(0, 6)
     }
 
     const detailPrompt = `Conduct a comprehensive strategic and market analysis regarding this innovation trend:

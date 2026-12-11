@@ -130,4 +130,46 @@ describe("GET /api/news", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(5)
   })
+
+  it("uses real source dates and strips bare years or hallucinated Jan 1 dates", async () => {
+    stubTavily([
+      {
+        title: "Real dated article",
+        url: "https://example.com/2026/04/12/ai-agents",
+        content: "body",
+        published_date: "2026-04-12",
+      },
+      {
+        title: "Undated article",
+        url: "https://example.com/undated-ai",
+        content: "body",
+      },
+    ])
+    geminiMock.mockResolvedValue(
+      JSON.stringify([
+        {
+          title: "Real dated article",
+          summary: "Summary 1",
+          source: "Tech Daily",
+          url: "https://example.com/2026/04/12/ai-agents",
+          imageUrl: "",
+          publishedAt: "2026",
+        },
+        {
+          title: "Undated article",
+          summary: "Summary 2",
+          source: "Innovation Mode",
+          url: "https://example.com/undated-ai",
+          imageUrl: "",
+          publishedAt: "2026-01-01",
+        },
+      ]),
+    )
+
+    const res = await GET()
+    const body = await res.json()
+
+    expect(body.items[0].publishedAt).toBe("2026-04-12")
+    expect(body.items[1].publishedAt).toBe("Recently")
+  })
 })

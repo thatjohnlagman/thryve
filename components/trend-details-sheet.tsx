@@ -260,31 +260,37 @@ export function TrendDetailsSheet({
       >
         Sources
       </Typography>
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        {sectionSources.map((url, i) => (
-          <Chip
-            key={i}
-            label={getSourceName(url)}
-            component="a"
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            clickable
-            size="small"
-            variant="outlined"
-            sx={{
-              color: brand,
-              borderColor: `${brand}40`,
-              fontSize: "0.75rem",
-              height: 24,
-              "&:hover": {
-                backgroundColor: `${brand}08`,
-                borderColor: brand,
-              },
-            }}
-          />
-        ))}
-      </Stack>
+      {sectionSources.length > 0 ? (
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {sectionSources.map((url, i) => (
+            <Chip
+              key={i}
+              label={getSourceName(url)}
+              component="a"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              clickable
+              size="small"
+              variant="outlined"
+              sx={{
+                color: brand,
+                borderColor: `${brand}40`,
+                fontSize: "0.75rem",
+                height: 24,
+                "&:hover": {
+                  backgroundColor: `${brand}08`,
+                  borderColor: brand,
+                },
+              }}
+            />
+          ))}
+        </Stack>
+      ) : (
+        <Typography variant="caption" sx={{ color: "text.disabled", fontStyle: "italic" }}>
+          No external sources were attached to this saved trend.
+        </Typography>
+      )}
     </Box>
   )
 

@@ -1072,6 +1072,7 @@ Focus on creating a fully functional, production-ready prototype that users can 
           title: trend.title,
           category: trend.category,
           researchMode: "detailed",
+          seedSources: trend.sources || [],
           sourceGuidelines:
             "Use authoritative sources like academic papers, industry reports, government data, and established news outlets. Avoid social media as primary sources for detailed research.",
         }),
@@ -1104,7 +1105,8 @@ Focus on creating a fully functional, production-ready prototype that users can 
 
       const detailed = dataR.detailed_research as DetailedResearch
       const prototypePrompt = dataR.prototype_prompt as string
-      const sourceUrls = (dataR.sources as string[]) || []
+      const returnedSources = Array.isArray(dataR.sources) ? (dataR.sources as string[]).filter(Boolean) : []
+      const sourceUrls = returnedSources.length > 0 ? returnedSources : (trend.sources || [])
 
       const updatedTrend = {
         ...trend,
@@ -1278,6 +1280,8 @@ Focus on creating a fully functional, production-ready prototype that users can 
 
       const currentTime = Date.now()
 
+      const seedSources: string[] = Array.isArray(data.sources) ? data.sources : []
+
       const newTrends: Trend[] = uniqueSeeds.slice(0, count).map((s, idx) => ({
         id: `${currentTime}-new-${idx}`,
         title: s.title,
@@ -1285,7 +1289,7 @@ Focus on creating a fully functional, production-ready prototype that users can 
         impact: s.impact || "Medium",
         summary: s.summary,
         interpretation: s.interpretation,
-        sources: [],
+        sources: seedSources,
         detailedResearch: undefined,
         prototypePrompt: "",
         createdAt: currentTime + idx,
@@ -1369,6 +1373,7 @@ Focus on creating a fully functional, production-ready prototype that users can 
       }>
 
       const currentTime = Date.now()
+      const seedSources: string[] = Array.isArray(data?.sources) ? data.sources : []
       const newTrends: Trend[] = seeds.slice(0, count).map((s, idx) => ({
         id: `${currentTime}-search-${idx}`,
         title: s.title,
@@ -1376,7 +1381,7 @@ Focus on creating a fully functional, production-ready prototype that users can 
         impact: s.impact || "Medium",
         summary: s.summary,
         interpretation: s.interpretation,
-        sources: [],
+        sources: seedSources,
         detailedResearch: undefined,
         prototypePrompt: "",
         createdAt: currentTime + idx,

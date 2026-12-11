@@ -3,12 +3,14 @@ import { NextRequest } from "next/server"
 
 vi.mock("@/lib/gemini", () => ({
   generateWithFallback: vi.fn(),
+  searchWithGoogleGrounding: vi.fn(),
 }))
 
-import { generateWithFallback } from "@/lib/gemini"
+import { generateWithFallback, searchWithGoogleGrounding } from "@/lib/gemini"
 import { POST } from "@/app/api/research/route"
 
 const geminiMock = vi.mocked(generateWithFallback)
+const groundingMock = vi.mocked(searchWithGoogleGrounding)
 
 function postRequest(body: unknown) {
   return new NextRequest("http://localhost/api/research", { method: "POST", body: JSON.stringify(body) })
@@ -23,6 +25,8 @@ function stubTavily(results: any[]) {
 
 beforeEach(() => {
   geminiMock.mockReset()
+  groundingMock.mockReset()
+  groundingMock.mockResolvedValue({ text: "", sources: [] })
   vi.stubEnv("GEMINI_API_KEY", "test-gemini-key")
 })
 
@@ -208,6 +212,27 @@ describe("POST /api/research", () => {
       expect(body.detailed_research.market_need).toContain("automated, intelligent digital solutions")
       expect(body.prototype_prompt).toContain("AI agents")
       expect(body.sources).toEqual([])
+    })
+
+    it("falls back to Google Search Grounding for verified sources when Tavily is unavailable", async () => {
+      vi.stubEnv("TAVILY_API_KEY", "")
+      geminiMock.mockResolvedValue(DETAIL_JSON)
+      groundingMock.mockResolvedValue({
+        text: "Grounded market insight",
+        sources: [
+          { title: "McKinsey Report", url: "https://www.mckinsey.com/ai-agents" },
+          { title: "Gartner Brief", url: "https://www.gartner.com/trends" },
+        ],
+      })
+
+      const res = await POST(postRequest({ title: "AI agents", category: "AI Agents" }))
+
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.sources).toEqual([
+        "https://www.mckinsey.com/ai-agents",
+        "https://www.gartner.com/trends",
+      ])
     })
   })
 })
