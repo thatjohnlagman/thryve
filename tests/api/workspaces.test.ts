@@ -114,21 +114,50 @@ describe("/api/workspaces", () => {
     expect(deleteQ?.chain).toContainEqual({ method: "eq", args: ["user_id", "user-1"] })
   })
 
-  it("renames a workspace, removes a member, and deletes a workspace", async () => {
-    supabaseMock.onTable("teams", () => ({ data: { id: "t1", name: "Renamed" }, error: null }))
-    supabaseMock.onTable("team_members", () => ({ data: null, error: null }))
+  it("renames a workspace, removes a member as leader, and deletes a workspace", async () => {
+    supabaseMock.setUser({ id: "leader-1", email: "lead@example.com" })
+    supabaseMock.onTable("teams", () => ({ data: { id: "t1", name: "Renamed", created_by: "leader-1" }, error: null }))
+    supabaseMock.onTable("team_members", (ctx) => {
+      if (ctx.action === "select") {
+        return {
+          data: [
+            { id: "m-lead", user_id: "leader-1", role: "Team Lead" },
+            { id: "m1", user_id: "member-2", role: "Team Member" },
+          ],
+          error: null,
+        }
+      }
+      return { data: null, error: null }
+    })
     supabaseMock.onTable("team_projects", () => ({ data: null, error: null }))
     supabaseMock.onTable("team_announcements", () => ({ data: null, error: null }))
     supabaseMock.onTable("team_chat_messages", () => ({ data: null, error: null }))
 
-    const renameRes = await POST(postReq({ action: "renameTeam", teamId: "t1", name: "Renamed" }))
+    const renameRes = await POST(postReq({ action: "renameTeam", teamId: "t1", name: "Renamed" }, "tok"))
     expect(renameRes.status).toBe(200)
     expect((await renameRes.json()).team.name).toBe("Renamed")
 
-    const rmRes = await POST(postReq({ action: "removeMember", teamId: "t1", memberId: "m1" }))
+    const rmRes = await POST(postReq({ action: "removeMember", teamId: "t1", memberId: "m1" }, "tok"))
     expect(rmRes.status).toBe(200)
 
-    const delRes = await POST(postReq({ action: "deleteTeam", teamId: "t1" }))
+    const delRes = await POST(postReq({ action: "deleteTeam", teamId: "t1" }, "tok"))
     expect(delRes.status).toBe(200)
+  })
+
+  it("blocks non-leader members from removing workspace members (403)", async () => {
+    supabaseMock.setUser({ id: "member-2", email: "member@example.com" })
+    supabaseMock.onTable("teams", () => ({ data: { id: "t1", created_by: "leader-1" }, error: null }))
+    supabaseMock.onTable("team_members", () => ({
+      data: [
+        { id: "m-lead", user_id: "leader-1", role: "Team Lead" },
+        { id: "m2", user_id: "member-2", role: "Team Member" },
+        { id: "m3", user_id: "member-3", role: "Team Member" },
+      ],
+      error: null,
+    }))
+
+    const res = await POST(postReq({ action: "removeMember", teamId: "t1", memberId: "m3" }, "tok"))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: "Only the workspace creator or team lead can remove members" })
   })
 })

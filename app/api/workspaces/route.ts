@@ -27,7 +27,8 @@ export async function GET(request: NextRequest) {
 
     // Team details bundle
     if (teamId) {
-      const [{ data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+      const [{ data: teamRow }, { data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+        supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
         supabase.from("team_announcements").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_projects").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_members").select("*").eq("team_id", teamId),
@@ -101,6 +102,16 @@ export async function GET(request: NextRequest) {
         }
       })
 
+      const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
+      const isTeamLeadMember = Boolean(
+        user?.id &&
+          (members || []).some(
+            (m: any) => m.user_id === user.id && /^(team lead|leader|owner|admin|creator)$/i.test(String(m.role || "")),
+          ),
+      )
+      const isGuestCreator = Boolean(!user && teamRow && teamRow.created_by === null)
+      const isLeader = isCreator || isTeamLeadMember || isGuestCreator
+
       return NextResponse.json({
         success: true,
         announcements: formattedAnnouncements,
@@ -108,6 +119,8 @@ export async function GET(request: NextRequest) {
         members: formattedMembers,
         messages: formattedMessages,
         currentUserId: user?.id || null,
+        teamCreatedBy: teamRow?.created_by || null,
+        isLeader,
       })
     }
 
@@ -576,6 +589,40 @@ export async function POST(request: NextRequest) {
       if (!teamId || !memberId) {
         return NextResponse.json({ error: "teamId and memberId are required" }, { status: 400 })
       }
+
+      const [{ data: teamRow }, { data: teamMembers }] = await Promise.all([
+        supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
+        supabase.from("team_members").select("id, user_id, role").eq("team_id", teamId),
+      ])
+
+      const isCreator = Boolean(user?.id && teamRow?.created_by && teamRow.created_by === user.id)
+      const isTeamLeadMember = Boolean(
+        user?.id &&
+          (teamMembers || []).some(
+            (m: any) => m.user_id === user.id && /^(team lead|leader|owner|admin|creator)$/i.test(String(m.role || "")),
+          ),
+      )
+      const isGuestCreator = Boolean(!user && (!teamRow || teamRow.created_by === null))
+
+      if (!(isCreator || isTeamLeadMember || isGuestCreator)) {
+        return NextResponse.json(
+          { error: "Only the workspace creator or team lead can remove members" },
+          { status: 403 },
+        )
+      }
+
+      const targetMember = (teamMembers || []).find((m: any) => m.id === memberId)
+      if (
+        targetMember &&
+        ((teamRow?.created_by && targetMember.user_id === teamRow.created_by) ||
+          (user?.id && targetMember.user_id === user.id))
+      ) {
+        return NextResponse.json(
+          { error: "Cannot remove the workspace creator or yourself. Use Leave Workspace instead." },
+          { status: 400 },
+        )
+      }
+
       const { error } = await supabase
         .from("team_members")
         .delete()
