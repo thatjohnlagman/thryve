@@ -863,7 +863,14 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                       {member.avatar}
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-medium text-gray-900 truncate">{member.name}</h4>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-medium text-gray-900 truncate">{member.name}</h4>
+                        {member.isCreator && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap shrink-0">
+                            Group Creator
+                          </span>
+                        )}
+                      </div>
                       <p className="text-sm text-gray-600">{member.role}</p>
                     </div>
                   </div>

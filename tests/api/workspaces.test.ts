@@ -101,6 +101,7 @@ describe("GET /api/workspaces", () => {
 
   it("loads team details bundle including announcements, projects, members, and messages", async () => {
     mockMembership("Team Lead")
+    supabaseMock.onTable("teams", () => ({ data: { id: "t1", created_by: "user-1" }, error: null }))
     supabaseMock.onTable("team_announcements", () => ({
       data: [{ id: "a1", team_id: "t1", title: "Launch", content: "Ship it", created_at: "2026-12-10T01:00:00Z" }],
       error: null,
@@ -111,7 +112,7 @@ describe("GET /api/workspaces", () => {
     }))
     supabaseMock.onTable("team_members", (ctx) => {
       if (ctx.selectArg === "*") {
-        return { data: [{ id: "m1", team_id: "t1", user_id: null, role: "Team Lead" }], error: null }
+        return { data: [{ id: "m1", team_id: "t1", user_id: "user-1", role: "Team Lead" }], error: null }
       }
     })
     supabaseMock.onTable("team_chat_messages", () => ({
@@ -127,6 +128,8 @@ describe("GET /api/workspaces", () => {
     expect(data.messages[0].message).toBe("Hello team")
     expect(data.isLead).toBe(true)
     expect(data.isLeader).toBe(true)
+    expect(data.teamCreatedBy).toBe("user-1")
+    expect(data.members[0]).toMatchObject({ role: "Group Creator", isCreator: true })
   })
 
   it("only lists workspaces with an active membership and rejects anonymous list requests", async () => {

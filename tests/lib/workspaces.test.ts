@@ -39,7 +39,7 @@ describe("getWorkspacesAdminClient", () => {
 
 describe("team role helpers", () => {
   it("recognizes persisted lead variants case-insensitively", () => {
-    for (const role of ["Team Lead", "team lead", "Lead", "OWNER", "admin", "  Team Lead  "]) {
+    for (const role of ["Team Lead", "team lead", "Group Creator", "Lead", "OWNER", "admin", "  Team Lead  "]) {
       expect(isTeamLeadRole(role)).toBe(true)
     }
     for (const role of ["Team Member", "member", "", null, undefined]) {
@@ -49,6 +49,7 @@ describe("team role helpers", () => {
 
   it("normalizes roles to the two values the app supports", () => {
     expect(normalizeTeamRole("Admin")).toBe(TEAM_LEAD_ROLE)
+    expect(normalizeTeamRole("Group Creator")).toBe(TEAM_LEAD_ROLE)
     expect(normalizeTeamRole("Team Member")).toBe(TEAM_MEMBER_ROLE)
     expect(normalizeTeamRole(null)).toBe(TEAM_MEMBER_ROLE)
   })

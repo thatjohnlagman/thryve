@@ -110,16 +110,23 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      const formattedMembers = (members || []).map((m: any) => {
-        const prof = m.user_id ? profilesMap[m.user_id] : null
-        return {
-          id: m.id,
-          user_id: m.user_id,
-          name: prof?.name || "Workspace Member",
-          avatar: prof?.avatar || "W",
-          role: m.role || TEAM_MEMBER_ROLE,
-        }
-      })
+      const formattedMembers = (members || [])
+        .map((m: any) => {
+          const prof = m.user_id ? profilesMap[m.user_id] : null
+          const isMemberCreator = Boolean(
+            (teamRow?.created_by && m.user_id && m.user_id === teamRow.created_by) ||
+              /^group creator$/i.test(String(m.role || "")),
+          )
+          return {
+            id: m.id,
+            user_id: m.user_id,
+            name: prof?.name || "Workspace Member",
+            avatar: prof?.avatar || "W",
+            role: isMemberCreator ? "Group Creator" : m.role || "Team Member",
+            isCreator: isMemberCreator,
+          }
+        })
+        .sort((a: any, b: any) => Number(b.isCreator) - Number(a.isCreator))
 
       const formattedMessages = (messages || []).map((m: any) => {
         const prof = m.user_id ? profilesMap[m.user_id] : null

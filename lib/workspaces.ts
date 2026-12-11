@@ -45,7 +45,13 @@ export interface ActiveTeamMembership {
 /** True when a persisted team role carries administrative privileges. */
 export function isTeamLeadRole(role?: string | null): boolean {
   const normalized = (role || "").trim().toLowerCase()
-  return normalized === "team lead" || normalized === "lead" || normalized === "owner" || normalized === "admin"
+  return (
+    normalized === "team lead" ||
+    normalized === "group creator" ||
+    normalized === "lead" ||
+    normalized === "owner" ||
+    normalized === "admin"
+  )
 }
 
 /** Collapse persisted role variants into the two roles the app supports. */
