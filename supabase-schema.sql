@@ -250,24 +250,16 @@ CREATE TABLE IF NOT EXISTS public.teams (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
-ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Team members can view teams" ON public.teams FOR SELECT USING (true);
-CREATE POLICY "Authenticated users can create teams" ON public.teams FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-
 CREATE TABLE IF NOT EXISTS public.team_members (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE,
     user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-    role TEXT DEFAULT 'member',
+    role TEXT DEFAULT 'Team Member',
     avatar TEXT,
     is_active BOOLEAN DEFAULT TRUE,
     joined_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     UNIQUE(team_id, user_id)
 );
-
-ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Team members can view memberships" ON public.team_members FOR SELECT USING (true);
-CREATE POLICY "Users can join teams" ON public.team_members FOR INSERT WITH CHECK (auth.uid() = user_id);
 
 CREATE TABLE IF NOT EXISTS public.team_announcements (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -278,10 +270,6 @@ CREATE TABLE IF NOT EXISTS public.team_announcements (
     description TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
-
-ALTER TABLE public.team_announcements ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Team members can view announcements" ON public.team_announcements FOR SELECT USING (true);
-CREATE POLICY "Team members can insert announcements" ON public.team_announcements FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
 
 CREATE TABLE IF NOT EXISTS public.team_projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -299,10 +287,6 @@ CREATE TABLE IF NOT EXISTS public.team_projects (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
-ALTER TABLE public.team_projects ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Team members can view team projects" ON public.team_projects FOR SELECT USING (true);
-CREATE POLICY "Team members can insert team projects" ON public.team_projects FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-
 CREATE TABLE IF NOT EXISTS public.team_chat_messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE,
@@ -311,9 +295,143 @@ CREATE TABLE IF NOT EXISTS public.team_chat_messages (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- SECURITY DEFINER helpers let RLS policies check membership without recursing
+-- back into team_members' own policies. They always evaluate auth.uid() against
+-- the calling user, not the function owner.
+CREATE OR REPLACE FUNCTION public.is_active_team_member(target_team_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.team_members tm
+        WHERE tm.team_id = target_team_id
+          AND tm.user_id = auth.uid()
+          AND tm.is_active IS TRUE
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_team_lead(target_team_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.team_members tm
+        WHERE tm.team_id = target_team_id
+          AND tm.user_id = auth.uid()
+          AND tm.is_active IS TRUE
+          AND lower(trim(tm.role)) IN ('team lead', 'lead', 'owner', 'admin')
+    );
+$$;
+
+CREATE INDEX IF NOT EXISTS team_members_team_id_idx ON public.team_members(team_id);
+CREATE INDEX IF NOT EXISTS team_members_user_id_idx ON public.team_members(user_id);
+
+ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Team members can view teams" ON public.teams;
+DROP POLICY IF EXISTS "Active team members can view teams" ON public.teams;
+DROP POLICY IF EXISTS "Authenticated users can create teams" ON public.teams;
+DROP POLICY IF EXISTS "Team leads can update teams" ON public.teams;
+DROP POLICY IF EXISTS "Team leads can delete teams" ON public.teams;
+CREATE POLICY "Active team members can view teams"
+    ON public.teams FOR SELECT
+    USING (public.is_active_team_member(id) OR auth.uid() = created_by);
+CREATE POLICY "Authenticated users can create teams"
+    ON public.teams FOR INSERT
+    WITH CHECK (auth.uid() IS NOT NULL AND created_by = auth.uid());
+CREATE POLICY "Team leads can update teams"
+    ON public.teams FOR UPDATE
+    USING (public.is_team_lead(id))
+    WITH CHECK (public.is_team_lead(id));
+CREATE POLICY "Team leads can delete teams"
+    ON public.teams FOR DELETE
+    USING (public.is_team_lead(id));
+
+ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Team members can view memberships" ON public.team_members;
+DROP POLICY IF EXISTS "Active team members can view memberships" ON public.team_members;
+DROP POLICY IF EXISTS "Users can join teams" ON public.team_members;
+DROP POLICY IF EXISTS "Team leads can update memberships" ON public.team_members;
+DROP POLICY IF EXISTS "Members can leave teams" ON public.team_members;
+CREATE POLICY "Active team members can view memberships"
+    ON public.team_members FOR SELECT
+    USING (public.is_active_team_member(team_id));
+-- No direct client INSERT policy on team_members: membership is granted by
+-- /api/workspaces after validating the team invite code (service role).
+CREATE POLICY "Team leads can update memberships"
+    ON public.team_members FOR UPDATE
+    USING (public.is_team_lead(team_id))
+    WITH CHECK (public.is_team_lead(team_id));
+CREATE POLICY "Members can leave teams"
+    ON public.team_members FOR DELETE
+    USING (auth.uid() = user_id OR public.is_team_lead(team_id));
+
+ALTER TABLE public.team_announcements ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Team members can view announcements" ON public.team_announcements;
+DROP POLICY IF EXISTS "Active team members can view announcements" ON public.team_announcements;
+DROP POLICY IF EXISTS "Active team members can insert announcements" ON public.team_announcements;
+DROP POLICY IF EXISTS "Authors and leads can update announcements" ON public.team_announcements;
+DROP POLICY IF EXISTS "Authors and leads can delete announcements" ON public.team_announcements;
+CREATE POLICY "Active team members can view announcements"
+    ON public.team_announcements FOR SELECT
+    USING (public.is_active_team_member(team_id));
+CREATE POLICY "Active team members can insert announcements"
+    ON public.team_announcements FOR INSERT
+    WITH CHECK (public.is_active_team_member(team_id) AND auth.uid() = user_id);
+CREATE POLICY "Authors and leads can update announcements"
+    ON public.team_announcements FOR UPDATE
+    USING (public.is_active_team_member(team_id) AND (auth.uid() = user_id OR public.is_team_lead(team_id)))
+    WITH CHECK (public.is_active_team_member(team_id));
+CREATE POLICY "Authors and leads can delete announcements"
+    ON public.team_announcements FOR DELETE
+    USING (public.is_active_team_member(team_id) AND (auth.uid() = user_id OR public.is_team_lead(team_id)));
+
+ALTER TABLE public.team_projects ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Team members can view team projects" ON public.team_projects;
+DROP POLICY IF EXISTS "Active team members can view team projects" ON public.team_projects;
+DROP POLICY IF EXISTS "Active team members can insert team projects" ON public.team_projects;
+DROP POLICY IF EXISTS "Active team members can update team projects" ON public.team_projects;
+DROP POLICY IF EXISTS "Creators and leads can delete team projects" ON public.team_projects;
+CREATE POLICY "Active team members can view team projects"
+    ON public.team_projects FOR SELECT
+    USING (public.is_active_team_member(team_id));
+CREATE POLICY "Active team members can insert team projects"
+    ON public.team_projects FOR INSERT
+    WITH CHECK (public.is_active_team_member(team_id) AND auth.uid() = created_by);
+CREATE POLICY "Active team members can update team projects"
+    ON public.team_projects FOR UPDATE
+    USING (public.is_active_team_member(team_id))
+    WITH CHECK (public.is_active_team_member(team_id));
+CREATE POLICY "Creators and leads can delete team projects"
+    ON public.team_projects FOR DELETE
+    USING (public.is_active_team_member(team_id) AND (auth.uid() = created_by OR public.is_team_lead(team_id)));
+
 ALTER TABLE public.team_chat_messages ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Team members can view chat messages" ON public.team_chat_messages FOR SELECT USING (true);
-CREATE POLICY "Team members can insert chat messages" ON public.team_chat_messages FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "Team members can view chat messages" ON public.team_chat_messages;
+DROP POLICY IF EXISTS "Active team members can view chat messages" ON public.team_chat_messages;
+DROP POLICY IF EXISTS "Active team members can insert chat messages" ON public.team_chat_messages;
+DROP POLICY IF EXISTS "Authors and leads can update chat messages" ON public.team_chat_messages;
+DROP POLICY IF EXISTS "Authors and leads can delete chat messages" ON public.team_chat_messages;
+CREATE POLICY "Active team members can view chat messages"
+    ON public.team_chat_messages FOR SELECT
+    USING (public.is_active_team_member(team_id));
+CREATE POLICY "Active team members can insert chat messages"
+    ON public.team_chat_messages FOR INSERT
+    WITH CHECK (public.is_active_team_member(team_id) AND auth.uid() = user_id);
+CREATE POLICY "Authors and leads can update chat messages"
+    ON public.team_chat_messages FOR UPDATE
+    USING (public.is_active_team_member(team_id) AND (auth.uid() = user_id OR public.is_team_lead(team_id)))
+    WITH CHECK (public.is_active_team_member(team_id) AND auth.uid() = user_id);
+CREATE POLICY "Authors and leads can delete chat messages"
+    ON public.team_chat_messages FOR DELETE
+    USING (public.is_active_team_member(team_id) AND (auth.uid() = user_id OR public.is_team_lead(team_id)));
 
 -- ==============================================================================
 -- 8. STORAGE BUCKETS SETUP
