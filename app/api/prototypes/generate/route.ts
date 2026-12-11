@@ -3,6 +3,7 @@ import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 import { generateInteractivePrototypeUI } from "@/lib/gemini"
 import { guardTextInput, sanitizeString } from "@/lib/security"
+import { createServerNotifications } from "@/lib/server-notifications"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -213,6 +214,19 @@ async function generatePrototypeAsync(params: {
       .eq("id", prototypeId)
 
     console.log("[PROTOTYPES-GEMINI] Database updated with ready status and preview URL")
+    if (params.userId) {
+      await createServerNotifications(supabaseAdmin, [
+        {
+          userId: params.userId,
+          eventKey: `prototype-ready-${prototypeId}`,
+          type: "prototype-ready",
+          title: "Prototype Ready",
+          description: `"${title}" is ready to preview.`,
+          targetTab: "prototypes",
+          targetId: prototypeId,
+        },
+      ])
+    }
   } catch (error: any) {
     console.error("[PROTOTYPES-GEMINI] Generation failed:", error)
     const rawMsg = error instanceof Error ? error.message : "Failed to generate prototype UI"
@@ -227,6 +241,19 @@ async function generatePrototypeAsync(params: {
         generation_completed_at: new Date().toISOString(),
       })
       .eq("id", prototypeId)
+    if (params.userId) {
+      await createServerNotifications(supabaseAdmin, [
+        {
+          userId: params.userId,
+          eventKey: `prototype-failed-${prototypeId}-${Date.now()}`,
+          type: "prototype-failed",
+          title: "Prototype Generation Failed",
+          description: `"${title}" could not be generated. Tap to retry.`,
+          targetTab: "prototypes",
+          targetId: prototypeId,
+        },
+      ])
+    }
   }
 }
 

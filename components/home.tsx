@@ -27,7 +27,12 @@ import {
   saveCachedTrends,
 } from "@/lib/offline-cache"
 import { toast } from "sonner"
-import { getUnreadNotificationCount, NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications"
+import {
+  getUnreadNotificationCount,
+  type NotificationTargetTab,
+  NOTIFICATIONS_UPDATED_EVENT,
+  syncNotificationsFromServer,
+} from "@/lib/notifications"
 
 type AuthState = "login" | "register" | "forgot-password" | "authenticated" | "loading"
 
@@ -157,6 +162,7 @@ export default function Home() {
     timestamp: new Date().toISOString(),
   })
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
+  const [sessionToken, setSessionToken] = useState<string | null>(null)
 
   useEffect(() => {
     const updateUnreadCount = () => setUnreadNotificationCount(getUnreadNotificationCount(debugInfo.userId))
@@ -169,6 +175,29 @@ export default function Home() {
       window.removeEventListener("storage", updateUnreadCount)
     }
   }, [debugInfo.userId])
+
+  useEffect(() => {
+    if (!sessionToken || !debugInfo.userId) return
+
+    const syncNow = () => {
+      if (isBrowserOnline()) {
+        syncNotificationsFromServer(sessionToken, debugInfo.userId).catch(() => null)
+      }
+    }
+
+    syncNow()
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") syncNow()
+    }, 45_000)
+    window.addEventListener("focus", syncNow)
+    window.addEventListener("online", syncNow)
+
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("focus", syncNow)
+      window.removeEventListener("online", syncNow)
+    }
+  }, [sessionToken, debugInfo.userId])
 
   useEffect(() => {
     const scrollToContainer = () => {
@@ -286,6 +315,7 @@ export default function Home() {
 
         if (session && session.user) {
           console.log("Found existing session for user:", session.user.email)
+          setSessionToken(session.access_token || null)
           saveCachedAuthUser({
             id: session.user.id,
             email: session.user.email || null,
@@ -337,6 +367,7 @@ export default function Home() {
       console.log("Auth state changed:", event, session?.user?.email)
 
       if (event === "SIGNED_IN" && session) {
+        setSessionToken(session.access_token || null)
         saveCachedAuthUser({
           id: session.user.id,
           email: session.user.email || null,
@@ -352,6 +383,7 @@ export default function Home() {
         }))
         setAuthState("authenticated")
       } else if (event === "SIGNED_OUT") {
+        setSessionToken(null)
         clearUserOfflineCaches()
         setDebugInfo((prev) => ({
           ...prev,
@@ -593,7 +625,12 @@ export default function Home() {
         )}
         {isVisited("notifications") && (
           <div className={activeTab === "notifications" ? "block min-h-full" : "hidden"} aria-hidden={activeTab !== "notifications"}>
-            <NotificationsScreen userId={debugInfo.userId} onBack={handleNotificationsBack} />
+            <NotificationsScreen
+              userId={debugInfo.userId}
+              accessToken={sessionToken}
+              onBack={handleNotificationsBack}
+              onNavigate={handleNotificationNavigate}
+            />
           </div>
         )}
       </>
@@ -711,6 +748,11 @@ export default function Home() {
 
   const handleNotificationsBack = () => {
     setActiveTab(previousTabRef.current || "prototypes")
+  }
+
+  const handleNotificationNavigate = (tab: NotificationTargetTab) => {
+    setVisitedTabs((prev) => new Set(prev).add(tab))
+    setActiveTab(tab)
   }
 
   return (

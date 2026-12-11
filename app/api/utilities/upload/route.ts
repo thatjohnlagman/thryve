@@ -3,6 +3,7 @@ import { runWithRequestCustomKeys } from "@/lib/server-key-context"
 import { createClient } from "@supabase/supabase-js"
 import { generateInteractiveDashboardUI } from "@/lib/gemini"
 import { generateFallbackDashboardHtml } from "@/lib/dashboard-fallback"
+import { createServerNotifications } from "@/lib/server-notifications"
 
 export const maxDuration = 60
 
@@ -127,6 +128,20 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", utilityId)
+
+    if (userId) {
+      await createServerNotifications(supabaseAdmin, [
+        {
+          userId,
+          eventKey: `dashboard-ready-${utilityId}`,
+          type: "dashboard-ready",
+          title: "Analytics Dashboard Ready",
+          description: `"${fileName}" was analyzed with ${chartsCount} chart${chartsCount === 1 ? "" : "s"}.`,
+          targetTab: "utilities",
+          targetId: utilityId,
+        },
+      ])
+    }
 
     return NextResponse.json({
       success: true,

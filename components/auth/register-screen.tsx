@@ -1,16 +1,30 @@
 "use client"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type React from "react"
 import { supabase } from "@/lib/supabase"
+import { REGEXP_ONLY_DIGITS } from "input-otp"
 
 // Removed Link import as it's no longer needed for the "Sign In" button
-import { Eye, EyeOff, Mail, Building2 } from "lucide-react"
+import { ArrowLeft, Building2, Eye, EyeOff, Mail, RefreshCw } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select"
-import { isRegisterFormComplete, isValidEmail } from "@/lib/validation"
+import { isRegisterFormComplete, isValidEmail, isValidOtpCode } from "@/lib/validation"
+
+async function establishSession(session: { access_token: string; refresh_token: string }) {
+  const { error: sessionError } = await supabase.auth.setSession({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+  })
+
+  if (sessionError) {
+    console.error("Error setting session:", sessionError)
+    throw new Error("Failed to establish session")
+  }
+}
 
 interface RegisterScreenProps {
   onRegister: () => void
@@ -31,6 +45,20 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
 
   const [showPw, setShowPw] = useState(false)
   const [showPw2, setShowPw2] = useState(false)
+
+  const [step, setStep] = useState<"form" | "verify-otp">("form")
+  const [otpCode, setOtpCode] = useState("")
+  const [pendingEmail, setPendingEmail] = useState("")
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [isResending, setIsResending] = useState(false)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendCooldown])
 
   const isFormComplete = useMemo(
     () => isRegisterFormComplete({ firstName, lastName, email, department, password, confirm, agreed }),
@@ -71,23 +99,19 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
 
       // If we have a session, set it in the Supabase client
       if (data.session) {
-        const { error: sessionError } = await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token
-        })
-
-        if (sessionError) {
-          console.error("Error setting session:", sessionError)
-          throw new Error("Failed to establish session")
-        }
-
+        await establishSession(data.session)
         console.log("Session established successfully")
       }
 
       // Check if email confirmation is required
       if (data.user && !data.user.emailConfirmed) {
-        setSuccess("Registration successful! Please check your email to confirm your account.")
-        // Don't call onRegister yet - wait for email confirmation
+        const targetEmail = data.user.email || email.trim()
+        setPendingEmail(targetEmail)
+        setOtpCode("")
+        setResendCooldown(60)
+        setStep("verify-otp")
+        setSuccess(`We sent a 6-digit verification code to ${targetEmail}.`)
+        // Don't call onRegister yet - wait for OTP verification
       } else {
         // User is automatically confirmed, proceed to authenticated state
         onRegister()
@@ -97,6 +121,89 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
       setError(err instanceof Error ? err.message : "Registration failed. Please try again.")
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!isValidOtpCode(otpCode) || isLoading) return
+
+    const targetEmail = pendingEmail || email.trim()
+    setIsLoading(true)
+    setError("")
+    setSuccess("")
+
+    try {
+      const response = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: targetEmail,
+          token: otpCode,
+        }),
+      })
+
+      const data = await response.json()
+      if (!response.ok) {
+        throw new Error(data.error || "Invalid or expired verification code")
+      }
+
+      if (data.session) {
+        await establishSession(data.session)
+      } else if (password) {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: targetEmail,
+          password,
+        })
+        if (signInError) {
+          onSwitchToLogin()
+          return
+        }
+      }
+
+      onRegister()
+    } catch (err) {
+      console.error("OTP verification error:", err)
+      setError(err instanceof Error ? err.message : "Verification failed. Please try again.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || isResending || isLoading) return
+
+    const targetEmail = pendingEmail || email.trim()
+    setIsResending(true)
+    setError("")
+    setSuccess("")
+
+    try {
+      const response = await fetch("/api/auth/resend-otp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: targetEmail,
+          redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+        }),
+      })
+
+      const data = await response.json()
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to resend verification code")
+      }
+
+      setResendCooldown(60)
+      setSuccess(`A new 6-digit verification code was sent to ${targetEmail}.`)
+    } catch (err) {
+      console.error("Resend OTP error:", err)
+      setError(err instanceof Error ? err.message : "Could not resend code. Please try again.")
+    } finally {
+      setIsResending(false)
     }
   }
 
@@ -125,9 +232,9 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
           />
           <h1
             className="mt-4 bg-gradient-to-r from-red-600 via-orange-500 to-yellow-400 bg-clip-text text-[clamp(24px,7vw,36px)] font-extrabold tracking-tight text-transparent"
-            aria-label="Get Started"
+            aria-label={step === "verify-otp" ? "Verify Your Email" : "Get Started"}
           >
-            {"Get Started"}
+            {step === "verify-otp" ? "Verify Your Email" : "Get Started"}
           </h1>
         </header>
 
@@ -143,7 +250,90 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
           </div>
         )}
 
-        {/* Form */}
+        {step === "verify-otp" ? (
+          <form
+            onSubmit={handleVerifyOtp}
+            className="relative z-20 mt-6 mb-4 grid gap-5 rounded-3xl border border-white/60 bg-white/85 p-5 shadow-lg backdrop-blur-sm sm:p-6"
+          >
+            <div className="text-center">
+              <p className="text-sm text-zinc-700">
+                {"Enter the 6-digit code sent to "}
+                <span className="font-semibold text-zinc-900">{pendingEmail || email.trim()}</span>
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                {"Check your inbox or spam folder. You can also use the confirmation link inside the email."}
+              </p>
+            </div>
+
+            <div className="flex justify-center py-1">
+              <InputOTP
+                maxLength={6}
+                pattern={REGEXP_ONLY_DIGITS}
+                value={otpCode}
+                onChange={setOtpCode}
+                disabled={isLoading}
+                autoFocus
+                autoComplete="one-time-code"
+                aria-label="6-digit verification code"
+              >
+                <InputOTPGroup className="gap-1.5 sm:gap-2">
+                  {[0, 1, 2, 3, 4, 5].map((index) => (
+                    <InputOTPSlot
+                      key={index}
+                      index={index}
+                      className="h-12 w-10 rounded-xl border border-zinc-300 bg-white text-base font-semibold text-zinc-900 shadow-xs first:rounded-xl last:rounded-xl sm:h-13 sm:w-12 sm:text-lg"
+                    />
+                  ))}
+                </InputOTPGroup>
+              </InputOTP>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!isValidOtpCode(otpCode) || isLoading}
+              className={[
+                "h-[clamp(42px,10.8vw,48px)] w-full rounded-full text-[clamp(14px,4vw,16px)] font-semibold text-white shadow-sm transition-all",
+                isValidOtpCode(otpCode) && !isLoading
+                  ? "bg-[#CF0306] hover:bg-[#B00205] hover:shadow-lg cursor-pointer"
+                  : "bg-[#CF0306]/60 cursor-not-allowed",
+              ].join(" ")}
+            >
+              {isLoading ? "Verifying..." : "Verify Email"}
+            </button>
+
+            <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("form")
+                  setOtpCode("")
+                  setError("")
+                  setSuccess("")
+                }}
+                disabled={isLoading || isResending}
+                className="inline-flex items-center gap-1.5 font-medium text-zinc-600 hover:text-zinc-900 cursor-pointer disabled:opacity-50"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {"Back to sign up"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={resendCooldown > 0 || isResending || isLoading}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#CF0306] hover:underline cursor-pointer disabled:text-zinc-400 disabled:no-underline disabled:cursor-not-allowed"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isResending ? "animate-spin" : ""}`} />
+                {isResending
+                  ? "Sending..."
+                  : resendCooldown > 0
+                    ? `Resend in ${resendCooldown}s`
+                    : "Resend code"}
+              </button>
+            </div>
+          </form>
+        ) : (
+        /* Form */
         <form onSubmit={handleSubmit} className="mt-5 mb-3 grid gap-4 sm:mt-6 sm:gap-5">
           {/* First / Last Name side-by-side (stay on one row) */}
           <div className="grid grid-cols-2 gap-2 sm:gap-3">
@@ -338,18 +528,21 @@ export default function RegisterScreen({ onRegister, onSwitchToLogin }: Register
             {isLoading ? "Creating Account..." : "Create Account"}
           </button>
         </form>
+        )}
 
         {/* Bottom spacing scales with mascot height on mobile */}
-        <p className="mb-[clamp(140px,28vw,240px)] text-center text-sm text-zinc-700">
-          {"Already have an account? "}
-          <button
-            type="button"
-            onClick={onSwitchToLogin}
-            disabled={isLoading}
-            className="font-semibold text-sky-600 underline cursor-pointer relative z-20 disabled:opacity-50"
-          >
-            {"Sign In"}
-          </button>
+        <p className="relative z-20 mb-[clamp(140px,28vw,240px)] flex justify-center text-center text-sm text-zinc-700">
+          <span className="inline-block rounded-full bg-white/85 px-4 py-1.5 shadow-xs backdrop-blur-sm">
+            {"Already have an account? "}
+            <button
+              type="button"
+              onClick={onSwitchToLogin}
+              disabled={isLoading}
+              className="font-semibold text-sky-600 underline cursor-pointer disabled:opacity-50"
+            >
+              {"Sign In"}
+            </button>
+          </span>
         </p>
       </div>
 

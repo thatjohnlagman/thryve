@@ -136,6 +136,8 @@ export class SupabaseMock {
     signUp: vi.fn(),
     signInWithPassword: vi.fn(),
     signOut: vi.fn(),
+    verifyOtp: vi.fn(),
+    resend: vi.fn(),
   }
 
   /** Every storage operation, in call order. */
@@ -226,6 +228,8 @@ export class SupabaseMock {
     this.auth.signUp.mockReset()
     this.auth.signInWithPassword.mockReset()
     this.auth.signOut.mockReset()
+    this.auth.verifyOtp.mockReset()
+    this.auth.resend.mockReset()
     this.storageCalls.length = 0
     this.storageDownloadHandler = undefined
     this.storageUploadResult = { data: { path: "" }, error: null }

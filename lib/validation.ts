@@ -36,3 +36,13 @@ export function isRegisterFormComplete(input: RegisterFormInput): boolean {
 export function isLoginFormComplete(email: string, password: string): boolean {
   return isValidEmail(email) && password.trim().length > 0
 }
+
+/** Strips whitespace from an OTP code input so pasted/spaced digits normalize cleanly. */
+export function normalizeOtpCode(value: string): string {
+  return value.replace(/\s+/g, "").trim()
+}
+
+/** Checks that a normalized email OTP verification token is 6 to 8 numeric digits. */
+export function isValidOtpCode(value: string): boolean {
+  return /^\d{6,8}$/.test(normalizeOtpCode(value))
+}

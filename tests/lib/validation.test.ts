@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { isLoginFormComplete, isRegisterFormComplete, isValidEmail } from "@/lib/validation"
+import {
+  isLoginFormComplete,
+  isRegisterFormComplete,
+  isValidEmail,
+  isValidOtpCode,
+  normalizeOtpCode,
+} from "@/lib/validation"
 
 describe("isValidEmail", () => {
   it("accepts ordinary addresses", () => {
@@ -70,5 +76,21 @@ describe("isLoginFormComplete", () => {
     expect(isLoginFormComplete("ana@example.com", "   ")).toBe(false)
     expect(isLoginFormComplete("not-an-email", "hunter2")).toBe(false)
     expect(isLoginFormComplete("", "")).toBe(false)
+  })
+})
+
+describe("OTP code validation", () => {
+  it("normalizes whitespace out of OTP tokens", () => {
+    expect(normalizeOtpCode(" 123 456 ")).toBe("123456")
+  })
+
+  it("accepts 6 to 8 numeric digits and rejects invalid tokens", () => {
+    expect(isValidOtpCode("042819")).toBe(true)
+    expect(isValidOtpCode("89457783")).toBe(true)
+    expect(isValidOtpCode("123 456")).toBe(true)
+    expect(isValidOtpCode("12345")).toBe(false)
+    expect(isValidOtpCode("123456789")).toBe(false)
+    expect(isValidOtpCode("12ab56")).toBe(false)
+    expect(isValidOtpCode("")).toBe(false)
   })
 })

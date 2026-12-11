@@ -486,14 +486,31 @@ export function PrototypesScreen({ onNavbarToggle }: PrototypesScreenProps) {
               addNotification(
                 {
                   id: `prototype-ready-${item.id}`,
+                  eventKey: `prototype-ready-${item.id}`,
                   type: "prototype-ready",
                   title: "Prototype Ready",
                   description: `"${item.title}" is ready to preview.`,
+                  targetTab: "prototypes",
+                  targetId: item.id,
                 },
                 userId,
               )
               notifyIfEnabled("Prototype Ready", `"${item.title}" is ready to preview.`, userId)
               toast.success(`"${item.title}" is ready!`)
+            } else if (prevGenerating.has(item.id) && item.status === "Failed") {
+              addNotification(
+                {
+                  id: `prototype-failed-${item.id}`,
+                  eventKey: `prototype-failed-${item.id}`,
+                  type: "prototype-failed",
+                  title: "Prototype Generation Failed",
+                  description: `"${item.title}" could not be generated. Tap to retry.`,
+                  targetTab: "prototypes",
+                  targetId: item.id,
+                },
+                userId,
+              )
+              toast.error(`"${item.title}" failed to generate.`)
             }
           }
           return nextList

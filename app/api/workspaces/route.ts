@@ -14,6 +14,7 @@ import {
   getWorkspacesAdminClient,
 } from "@/lib/workspaces"
 import { sanitizeString } from "@/lib/security"
+import { notifyTeamMembers } from "@/lib/server-notifications"
 
 const LEADER_ROLE_RE = /^(group creator|team lead|leader|owner|admin|creator)$/i
 
@@ -350,6 +351,16 @@ export async function POST(request: NextRequest) {
         inviteCode: code,
       }
 
+      await notifyTeamMembers(supabase, {
+        teamId: resolvedTeamId,
+        actorUserId: user.id,
+        eventKeyPrefix: `team-member-${resolvedTeamId}-${user.id}`,
+        type: "team-member",
+        title: `New member in ${matchedTeam.name}`,
+        description: `${user.name || "A teammate"} joined the workspace.`,
+        targetId: resolvedTeamId,
+      })
+
       return NextResponse.json({
         success: true,
         team: {
@@ -386,6 +397,16 @@ export async function POST(request: NextRequest) {
       if (error || !data) {
         return NextResponse.json({ error: error?.message || "Failed to send message" }, { status: 500 })
       }
+
+      await notifyTeamMembers(supabase, {
+        teamId,
+        actorUserId: user.id,
+        eventKeyPrefix: `team-chat-${data.id}`,
+        type: "team-chat",
+        title: `New message from ${user.name || "Teammate"}`,
+        description: message.length > 120 ? `${message.slice(0, 117)}...` : message,
+        targetId: teamId,
+      })
 
       return NextResponse.json({
         success: true,
@@ -425,6 +446,16 @@ export async function POST(request: NextRequest) {
       if (error || !data) {
         return NextResponse.json({ error: error?.message || "Failed to add announcement" }, { status: 500 })
       }
+
+      await notifyTeamMembers(supabase, {
+        teamId,
+        actorUserId: user.id,
+        eventKeyPrefix: `team-announcement-${data.id}`,
+        type: "team-announcement",
+        title: `Announcement: ${title}`,
+        description: `${user.name || "Teammate"} posted: ${description.length > 110 ? `${description.slice(0, 107)}...` : description}`,
+        targetId: teamId,
+      })
 
       return NextResponse.json({
         success: true,
@@ -477,6 +508,16 @@ export async function POST(request: NextRequest) {
 
       meta.projects[data.id] = { issue, reason, category, priority, url, is_pinned: false }
       await saveWorkspacesMeta(supabase, meta)
+
+      await notifyTeamMembers(supabase, {
+        teamId,
+        actorUserId: user.id,
+        eventKeyPrefix: `team-project-${data.id}`,
+        type: "team-project",
+        title: `Shared project: ${title}`,
+        description: `${user.name || "Teammate"} added "${title}" to the team workspace.`,
+        targetId: teamId,
+      })
 
       return NextResponse.json({
         success: true,

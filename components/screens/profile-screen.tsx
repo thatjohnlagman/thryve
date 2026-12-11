@@ -21,6 +21,7 @@ import { supabase } from "@/lib/supabase"
 import { readProfilePrefs, writeProfilePrefs } from "@/lib/profile-prefs"
 import { getClientCustomKeyHeaders } from "@/lib/custom-api-keys"
 import { PwaKeysPanel, type SystemKeysStatusResponse } from "@/components/pwa-keys-panel"
+import { SupportTicketPanel } from "@/components/support-ticket-panel"
 import {
   OFFLINE_CACHE_EVENT,
   type OfflineReadinessSummary,
@@ -658,7 +659,9 @@ export function ProfileScreen() {
           className={
             activeModal === "pwa-keys"
               ? "sm:max-w-xl max-h-[85vh] overflow-y-auto"
-              : "sm:max-w-md"
+              : activeModal === "help"
+                ? "sm:max-w-md max-h-[85vh] overflow-y-auto"
+                : "sm:max-w-md"
           }
         >
           {activeModal === "pwa-keys" && (
@@ -774,24 +777,17 @@ export function ProfileScreen() {
           {activeModal === "help" && (
             <>
               <DialogHeader>
-                <DialogTitle>Help &amp; Feedback</DialogTitle>
-                <DialogDescription>Need assistance with Thryve or want to report a bug?</DialogDescription>
+                <DialogTitle>Help &amp; Support Ticket</DialogTitle>
+                <DialogDescription>Submit a support ticket or send feedback to the Thryve team.</DialogDescription>
               </DialogHeader>
-              <div className="space-y-3 py-2 text-sm text-gray-700">
-                <p>
-                  For technical assistance or product feedback, reach out to{" "}
-                  <a href="mailto:support@thryve.ai" className="text-[#7A1216] font-medium underline">
-                    support@thryve.ai
-                  </a>
-                  .
-                </p>
-                <p className="text-xs text-gray-500">App Version: Thryve v1.0.0</p>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setActiveModal(null)}>
-                  Close
-                </Button>
-              </DialogFooter>
+              <SupportTicketPanel
+                userId={userId}
+                userEmail={userEmail}
+                reporterName={
+                  [userProfile?.first_name, userProfile?.last_name].filter(Boolean).join(" ") || undefined
+                }
+                onClose={() => setActiveModal(null)}
+              />
             </>
           )}
         </DialogContent>

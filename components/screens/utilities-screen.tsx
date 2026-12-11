@@ -14,6 +14,8 @@ import { ShareToWorkspaceModal } from "@/components/share-to-workspace-modal"
 import { DashboardBrowserModal } from "@/components/dashboard-browser-modal"
 import { readSpreadsheetFileAsCsv } from "@/lib/spreadsheet"
 import { supabase } from "@/lib/supabase"
+import { addNotification } from "@/lib/notifications"
+import { notifyIfEnabled } from "@/lib/profile-prefs"
 import {
   getCachedUtilities,
   isBrowserOnline,
@@ -257,6 +259,26 @@ export function UtilitiesScreen() {
         setDashboardUrl(result.dashboardUrl)
         setDashboardFileName(file.name)
       }
+
+      const utilityId = result.utility?.id || tempId
+      const chartsCount = result.utility?.charts || 4
+      addNotification(
+        {
+          id: `dashboard-ready-${utilityId}`,
+          eventKey: `dashboard-ready-${utilityId}`,
+          type: "dashboard-ready",
+          title: "Analytics Dashboard Ready",
+          description: `"${file.name}" was analyzed with ${chartsCount} chart${chartsCount === 1 ? "" : "s"}.`,
+          targetTab: "utilities",
+          targetId: utilityId,
+        },
+        session?.user?.id ?? null,
+      )
+      notifyIfEnabled(
+        "Analytics Dashboard Ready",
+        `"${file.name}" was analyzed and is ready to view.`,
+        session?.user?.id ?? null,
+      )
 
       // Re-sync with backend utilities
       loadExistingUtilities()
