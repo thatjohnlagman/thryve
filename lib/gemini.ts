@@ -580,7 +580,10 @@ CRITICAL SPECIFICATIONS:
    - ICON INTEGRITY (ZERO CLIPPING OR SQUISHING): Every Lucide icon (\`<i data-lucide="...">\`), inline SVG, status dot, and circular/square icon/avatar container MUST include \`shrink-0\` and explicit sizing (e.g. \`w-4 h-4 shrink-0\`, \`w-9 h-9 rounded-full shrink-0 flex items-center justify-center\`). Use ONLY valid standard Lucide icon names (\`home\`, \`layout-dashboard\`, \`bar-chart-3\`, \`trending-up\`, \`users\`, \`settings\`, \`bell\`, \`menu\`, \`x\`, \`sparkles\`, \`zap\`, \`shield\`, \`check-circle\`, \`plus\`, \`search\`, \`download\`, \`arrow-right\`, \`play\`, \`layers\`, \`activity\`, \`wallet\`, \`clock\`, \`filter\`, \`chevron-right\`). Call \`if (window.lucide) lucide.createIcons();\` on \`DOMContentLoaded\` AND after any dynamic \`innerHTML\` update.
    - WORKING MOBILE NAVIGATION: If you include a desktop sidebar (\`<aside class="hidden md:flex ...">\`), you MUST implement a complete working slide-over mobile drawer (with backdrop, close button, and tab links that close the drawer on click) AND define the exact JS toggle function referenced by \`onclick\` — NEVER reference an undefined \`toggleMobileMenu()\` function. Also consider a horizontally scrollable mobile tab bar (\`md:hidden flex overflow-x-auto gap-2\`) for effortless mobile navigation.
    - ACTION ROWS, CONTROLS & TABLES: All section headers with CTA buttons, filter bars, chip/amount selectors, and toolbars MUST use \`flex-col sm:flex-row\` or \`flex-wrap gap-2\` with \`whitespace-nowrap\` on buttons/pills and \`w-full sm:w-auto\` on primary CTAs so nothing overflows off the right edge on mobile. Wrap every \`<table>\` in \`<div class="overflow-x-auto">\` and add \`whitespace-nowrap\` to badges and action buttons inside cells.
-   - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.`
+   - NO empty placeholder images or broken external links. Use inline SVG, Lucide icons, or CSS gradients for avatars and visuals.
+5. MODULARITY & SPEED (CRITICAL — NO TRUNCATION):
+   - Keep code clean, modular, and data-driven (~200-320 lines total HTML+JS) by rendering repeated list items, metric cards, or table rows from compact JS arrays instead of duplicating repetitive HTML blocks.
+   - Include full interactivity (working tabs, simulated actions, filters, modals) and ALWAYS close cleanly with </script></body></html>.`
 
   const userPrompt = `Build an interactive prototype for:
 Title: ${title}
@@ -589,15 +592,15 @@ Description: ${description}
 Detailed Feature Prompt:
 ${prompt}
 
-Ensure all views, tabs, modal actions, and interactive widgets are fully coded and cleanly closed with </script></body></html>.`
+Keep the HTML clean, modular, and concise (~200-320 lines using compact JS data arrays where helpful) while ensuring all views, tabs, modal actions, and interactive widgets work end-to-end and close cleanly with </script></body></html>.`
 
   let generatedHtml: string
   try {
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
-      temperature: 0.6,
+      temperature: 0.55,
       maxOutputTokens: 16384,
-      timeoutMs: 26_000,
-      totalTimeoutMs: 52_000,
+      timeoutMs: 42_000,
+      totalTimeoutMs: 56_000,
     })
   } catch (err) {
     if (process.env.VITEST) {
@@ -660,8 +663,8 @@ Generate a complete, fully-functioning executive dashboard with 4 Chart.js chart
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
       temperature: 0.4,
       maxOutputTokens: 32768,
-      timeoutMs: 26_000,
-      totalTimeoutMs: 52_000,
+      timeoutMs: 40_000,
+      totalTimeoutMs: 56_000,
     })
 
     generatedHtml = generatedHtml
