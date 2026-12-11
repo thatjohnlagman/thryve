@@ -15,14 +15,15 @@ export const DEFAULT_GEMINI_MODEL =
 export const ACTIVE_GEMINI_MODELS = [
   DEFAULT_GEMINI_MODEL,
   "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite-preview",
   "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
+  "gemini-3.1-flash-lite-preview",
 ]
 
-// Short in-memory cooldown for failing/timed-out models and quota-limited keys
+// Short in-memory cooldown for failing/timed-out models and rate-limited keys
 const MODEL_COOLDOWN_MS = 20_000
-const KEY_QUOTA_COOLDOWN_MS = 300_000
+const KEY_QUOTA_COOLDOWN_MS = 35_000
+const KEY_AUTH_COOLDOWN_MS = 300_000
 const unhealthyUntil = new Map<string, number>()
 const keyQuotaUntil = new Map<string, number>()
 let roundRobinKeyOffset = 0
@@ -54,9 +55,9 @@ export function isQuotaOrAuthError(err: unknown): boolean {
   )
 }
 
-export function markKeyQuotaExceeded(apiKey: string): void {
+export function markKeyQuotaExceeded(apiKey: string, durationMs = KEY_QUOTA_COOLDOWN_MS): void {
   if (!apiKey || process.env.VITEST) return
-  keyQuotaUntil.set(apiKey, Date.now() + KEY_QUOTA_COOLDOWN_MS)
+  keyQuotaUntil.set(apiKey, Date.now() + durationMs)
 }
 
 export function clearGeminiKeyCooldown(apiKey: string): void {
@@ -179,20 +180,28 @@ export function getGeminiPoolStatus(extraKeys: string[] = []): ApiKeyPoolStatus 
 export function getHealthyGeminiApiKeys(): string[] {
   const all = getGeminiApiKeys()
   const healthy = all.filter((k) => !isKeyInCooldown(k))
-  const list = healthy.length > 0 ? healthy : all
+  const cooled = all.filter((k) => isKeyInCooldown(k))
+
+  const orderedHealthy =
+    process.env.VITEST || healthy.length <= 1
+      ? healthy
+      : (() => {
+          const offset = roundRobinKeyOffset++ % healthy.length
+          return [...healthy.slice(offset), ...healthy.slice(0, offset)]
+        })()
+
+  // Keep cooled keys at the tail (never drop keys outright) so short RPM resets remain reachable across multi-model fallbacks
+  const list = [...orderedHealthy, ...cooled]
 
   const preferredSlot = getRequestCustomKeys().geminiPreferredSlot
   if (preferredSlot !== null && preferredSlot >= 1 && preferredSlot <= all.length) {
     const chosenKey = all[preferredSlot - 1]
-    if (list.includes(chosenKey)) {
+    if (!isKeyInCooldown(chosenKey) && list.includes(chosenKey)) {
       return [chosenKey, ...list.filter((k) => k !== chosenKey)]
     }
-    return list
   }
 
-  if (process.env.VITEST || list.length <= 1) return list
-  const offset = roundRobinKeyOffset++ % list.length
-  return [...list.slice(offset), ...list.slice(0, offset)]
+  return list
 }
 
 /**
@@ -300,7 +309,7 @@ export async function generateWithFallback(
           if (isAuthFailure && keysToTry.length > 1) {
             exhaustedKeys.add(apiKey)
           }
-          markKeyQuotaExceeded(apiKey)
+          markKeyQuotaExceeded(apiKey, isAuthFailure ? KEY_AUTH_COOLDOWN_MS : KEY_QUOTA_COOLDOWN_MS)
           console.warn(`[Gemini] API key #${keyIdx + 1} hit quota/auth limit on ${modelName}; rotating key...`)
           continue
         }
@@ -599,7 +608,7 @@ Keep the HTML clean, modular, and concise (~200-320 lines using compact JS data 
     generatedHtml = await generateWithFallback(userPrompt, systemPrompt, {
       temperature: 0.55,
       maxOutputTokens: 16384,
-      timeoutMs: 42_000,
+      timeoutMs: 32_000,
       totalTimeoutMs: 56_000,
     })
   } catch (err) {

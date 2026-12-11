@@ -123,6 +123,7 @@ Return ONLY a clean JSON object with this exact schema:
       const rawJson = await generateWithFallback(prompt, undefined, {
         temperature: 0.4,
         responseMimeType: "application/json",
+        preferredModel: "gemini-flash-lite-latest",
       })
 
       let seeds: any[] = []
@@ -249,6 +250,7 @@ Return ONLY a clean JSON object strictly conforming to this complete schema (fil
     const rawDetail = await generateWithFallback(detailPrompt, undefined, {
       temperature: 0.3,
       responseMimeType: "application/json",
+      preferredModel: "gemini-flash-lite-latest",
     })
 
     let parsedDetail: any = {}

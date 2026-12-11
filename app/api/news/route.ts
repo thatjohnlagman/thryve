@@ -98,6 +98,7 @@ Return ONLY the raw JSON array without markdown formatting.`
     const formattedRaw = await generateWithFallback(formatPrompt, undefined, {
       temperature: 0.2,
       responseMimeType: "application/json",
+      preferredModel: "gemini-flash-lite-latest",
     })
 
     let items: NewsItem[] = []
