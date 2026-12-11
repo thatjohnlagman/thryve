@@ -58,7 +58,8 @@ export async function GET(request: NextRequest) {
 
       const meta = await loadWorkspacesMeta(supabase)
 
-      const [{ data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+      const [{ data: teamRow }, { data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+        supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
         supabase.from("team_announcements").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_projects").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_members").select("*").eq("team_id", teamId).eq("is_active", true),
@@ -141,6 +142,8 @@ export async function GET(request: NextRequest) {
         currentUserId: user.id,
         currentUserRole: membership.role,
         isLead: isTeamLeadRole(membership.role),
+        teamCreatedBy: teamRow?.created_by || null,
+        isLeader: isTeamLeadRole(membership.role),
       })
     }
 
@@ -664,6 +667,20 @@ export async function POST(request: NextRequest) {
       if (membershipError) return membershipError
       if (membership?.id === memberId) {
         return NextResponse.json({ error: "Team leads cannot remove themselves" }, { status: 400 })
+      }
+
+      const [{ data: teamRow }, { data: targetMember }] = await Promise.all([
+        supabase.from("teams").select("created_by").eq("id", teamId).maybeSingle(),
+        supabase.from("team_members").select("user_id").eq("id", memberId).eq("team_id", teamId).maybeSingle(),
+      ])
+      if (targetMember?.user_id === user.id) {
+        return NextResponse.json({ error: "Team leads cannot remove themselves" }, { status: 400 })
+      }
+      if (teamRow?.created_by && targetMember?.user_id === teamRow.created_by) {
+        return NextResponse.json(
+          { error: "Workspace creators cannot be removed" },
+          { status: 400 },
+        )
       }
 
       const { error } = await supabase

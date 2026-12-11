@@ -66,6 +66,9 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
   const [pinnedProjects, setPinnedProjects] = useState<any[]>([])
   const [allProjects, setAllProjects] = useState<any[]>([])
   const [members, setMembers] = useState<any[]>([])
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  const [teamCreatedBy, setTeamCreatedBy] = useState<string | null>(null)
+  const [isLeader, setIsLeader] = useState(false)
   const [loading, setLoading] = useState(false)
   const [isLive, setIsLive] = useState(false)
   const [messagesLoading, setMessagesLoading] = useState(false)
@@ -76,6 +79,8 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
   const [renameInput, setRenameInput] = useState(team?.name || "")
   const [confirmDeleteWorkspace, setConfirmDeleteWorkspace] = useState(false)
   const [projectToDelete, setProjectToDelete] = useState<{ id: string; title: string } | null>(null)
+  const [projectToTogglePin, setProjectToTogglePin] = useState<{ id: string; title: string; isPinned: boolean } | null>(null)
+  const [memberToRemove, setMemberToRemove] = useState<{ id: string; name: string } | null>(null)
   const [attachableItems, setAttachableItems] = useState<{ label: string; title: string; description: string; category: string; url: string }[]>([])
 
   const subscriptionRef = useRef<any>(null)
@@ -172,6 +177,9 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       }
       if (Array.isArray(data.members)) setMembers(data.members)
       if (Array.isArray(data.messages)) setChatMessages(data.messages)
+      if ("currentUserId" in data) setCurrentUserId(data.currentUserId || null)
+      if ("teamCreatedBy" in data) setTeamCreatedBy(data.teamCreatedBy || null)
+      if (typeof data.isLeader === "boolean") setIsLeader(data.isLeader)
     } catch (error) {
       console.error("Error fetching team data:", error)
     } finally {
@@ -361,9 +369,13 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       })
       if (res.ok) {
         await fetchTeamData(true)
+        toast.success(currentPinStatus ? "Project unpinned" : "Project pinned")
+      } else {
+        toast.error("Failed to update pin status")
       }
     } catch (error) {
       console.error("Error toggling pin status:", error)
+      toast.error("Failed to update pin status")
     }
   }
 
@@ -473,7 +485,8 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
           memberId,
         }),
       })
-      if (!res.ok) throw new Error("Failed to remove member")
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to remove member")
       setMembers((prev) => prev.filter((m) => m.id !== memberId))
       toast.success(`Removed ${memberName}`)
     } catch (err: any) {
@@ -635,7 +648,13 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleTogglePin(pinnedProject.id, true)}
+                          onClick={() =>
+                            setProjectToTogglePin({
+                              id: pinnedProject.id,
+                              title: pinnedProject.title,
+                              isPinned: true,
+                            })
+                          }
                           className="text-red-600 hover:text-red-700 hover:bg-red-50"
                           title="Unpin"
                         >
@@ -848,11 +867,14 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                       <p className="text-sm text-gray-600">{member.role}</p>
                     </div>
                   </div>
-                  {members.length > 1 && (
+                  {isLeader &&
+                    members.length > 1 &&
+                    member.user_id !== currentUserId &&
+                    (!teamCreatedBy || member.user_id !== teamCreatedBy) && (
                     <Button
                       variant="ghost"
                       size="icon"
-                      onClick={() => handleRemoveMember(member.id, member.name)}
+                      onClick={() => setMemberToRemove({ id: member.id, name: member.name })}
                       title={`Remove ${member.name}`}
                       className="text-gray-400 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
                     >
@@ -983,7 +1005,13 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleTogglePin(project.id, project.is_pinned)}
+                            onClick={() =>
+                              setProjectToTogglePin({
+                                id: project.id,
+                                title: project.title,
+                                isPinned: Boolean(project.is_pinned),
+                              })
+                            }
                             title={project.is_pinned ? "Unpin" : "Pin"}
                             className={
                               project.is_pinned
@@ -1445,6 +1473,39 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
           setProjectToDelete(null)
         }}
         confirmLabel="Delete Project"
+        destructive
+      />
+      <ConfirmDialog
+        open={!!projectToTogglePin}
+        onOpenChange={(open) => {
+          if (!open) setProjectToTogglePin(null)
+        }}
+        title={projectToTogglePin?.isPinned ? "Unpin project?" : "Pin project?"}
+        description={
+          projectToTogglePin?.isPinned
+            ? `Remove "${projectToTogglePin.title}" from the pinned workspace highlight?`
+            : `Pin "${projectToTogglePin?.title ?? "this project"}" as the highlighted project in ${workspaceName}?`
+        }
+        onConfirm={() => {
+          if (!projectToTogglePin) return
+          void handleTogglePin(projectToTogglePin.id, projectToTogglePin.isPinned)
+          setProjectToTogglePin(null)
+        }}
+        confirmLabel={projectToTogglePin?.isPinned ? "Unpin Project" : "Pin Project"}
+      />
+      <ConfirmDialog
+        open={!!memberToRemove}
+        onOpenChange={(open) => {
+          if (!open) setMemberToRemove(null)
+        }}
+        title="Remove member?"
+        description={`Remove "${memberToRemove?.name ?? "this member"}" from ${workspaceName}? They will lose access to this workspace unless re-invited.`}
+        onConfirm={() => {
+          if (!memberToRemove) return
+          void handleRemoveMember(memberToRemove.id, memberToRemove.name)
+          setMemberToRemove(null)
+        }}
+        confirmLabel="Remove Member"
         destructive
       />
     </>

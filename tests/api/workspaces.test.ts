@@ -89,6 +89,7 @@ describe("GET /api/workspaces", () => {
     expect(body.currentUserId).toBe("user-1")
     expect(body.currentUserRole).toBe("Team Member")
     expect(body.isLead).toBe(false)
+    expect(body.isLeader).toBe(false)
 
     const membershipQuery = supabaseMock.findQuery(
       (q) => q.table === "team_members" && q.selectArg === "id, role, is_active",
@@ -125,6 +126,7 @@ describe("GET /api/workspaces", () => {
     expect(data.projects[0].title).toBe("Dashboard")
     expect(data.messages[0].message).toBe("Hello team")
     expect(data.isLead).toBe(true)
+    expect(data.isLeader).toBe(true)
   })
 
   it("only lists workspaces with an active membership and rejects anonymous list requests", async () => {
@@ -444,5 +446,20 @@ describe("POST /api/workspaces", () => {
     const deleteQ = supabaseMock.findQuery((q) => q.table === "team_members" && q.action === "delete")
     expect(deleteQ?.chain).toContainEqual({ method: "eq", args: ["team_id", "t1"] })
     expect(deleteQ?.chain).toContainEqual({ method: "eq", args: ["user_id", "user-1"] })
+  })
+
+  it("prevents a team lead from removing the workspace creator", async () => {
+    mockMembership("Team Lead", "lead-membership")
+    supabaseMock.onTable("teams", () => ({ data: { created_by: "creator-1" }, error: null }))
+    supabaseMock.onTable(
+      "team_members",
+      () => ({ data: { user_id: "creator-1" }, error: null }),
+      (ctx) => ctx.selectArg === "user_id",
+    )
+
+    const res = await POST(postReq({ action: "removeMember", teamId: "t1", memberId: "creator-membership" }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "Workspace creators cannot be removed" })
+    expect(supabaseMock.findQuery((q) => q.table === "team_members" && q.action === "delete")).toBeUndefined()
   })
 })
