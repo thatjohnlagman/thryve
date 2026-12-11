@@ -17,6 +17,8 @@ import {
 } from "@/lib/prototype-revisions"
 import { getClientIp, guardTextInput, rateLimit, sanitizeAndDetect } from "@/lib/security"
 
+export const maxDuration = 60
+
 interface V0ChatRequest {
   action:
     | "getHistory"
@@ -34,6 +36,10 @@ interface V0ChatRequest {
   message?: string
   projectFiles?: { [key: string]: string }
   projectName?: string
+  /** When true, asks the model to continue a previous edit that was cut off at the output limit. */
+  continueEdit?: boolean
+  /** Tail of the previously truncated assistant output, used to resume a continued edit. */
+  previousPartial?: string
 }
 
 function emptyHistoryState(): PrototypeHistoryState {
@@ -374,10 +380,51 @@ export async function POST(request: NextRequest) {
       const systemInstruction = buildPrototypeSystemInstruction(prototype)
       const contents = buildGeminiContents(activeThreadMessages, prompt)
 
-      const aiResponse = await generateWithFallback(contents, systemInstruction, {
-        temperature: 0.5,
-        maxOutputTokens: 8192,
-      })
+      /** Generates the assistant edit, surfacing whether it was cut by MAX_TOKENS. */
+      const generateEdit = async (
+        extraContents: typeof contents,
+      ): Promise<{ text: string; truncated: boolean }> => {
+        const signal: { truncated: boolean } = { truncated: false }
+        const text = await generateWithFallback(extraContents, systemInstruction, {
+          temperature: 0.5,
+          maxOutputTokens: 16384,
+          timeoutMs: 32_000,
+          totalTimeoutMs: 56_000,
+          truncationSignal: signal,
+        })
+        return { text, truncated: signal.truncated }
+      }
+
+      const continuationPrompt = (partial: string) =>
+        `The previous answer was cut off at the output token limit. Continue exactly where it left off.\n` +
+        `Output ONLY the missing remainder of the HTML document (no preamble, no repeated code),\n` +
+        `ending cleanly with </html>\`\`\`. Do not repeat anything already sent.\n\n` +
+        `Previous partial output (tail):\n${partial.slice(-2500)}`
+
+      let aiResponse = ""
+      let truncated = false
+      let continuationAttempts = 0
+
+      if (body.continueEdit && typeof body.previousPartial === "string") {
+        // Resume a previously cut-off edit from its last known tail.
+        aiResponse = body.previousPartial
+        truncated = true
+      } else {
+        const first = await generateEdit(contents)
+        aiResponse = first.text
+        truncated = first.truncated
+      }
+
+      // Bounded continuation: if the model hit MAX_TOKENS mid-edit, ask it to emit
+      // only the missing tail so large rewrites complete instead of being cut off.
+      while (truncated && continuationAttempts++ < 2) {
+        const more = await generateEdit([
+          ...contents,
+          { role: "user" as const, parts: [{ text: continuationPrompt(aiResponse) }] },
+        ])
+        aiResponse += `\n${more.text}`
+        truncated = more.truncated
+      }
 
       const userMsg: PrototypeChatMessage = {
         id: `user-${Date.now()}`,
@@ -388,9 +435,12 @@ export async function POST(request: NextRequest) {
 
       let botMsg: PrototypeChatMessage = {
         id: `msg-${Date.now() + 1}`,
-        content: aiResponse,
+        content: truncated
+          ? `⚠️ Edit was cut off at the output limit (partial shown below). The prototype was **not** saved. Click **Continue edit** to finish the remaining code.\n\n---\n\n${aiResponse}`
+          : aiResponse,
         role: "assistant",
         createdAt: new Date().toISOString(),
+        ...(truncated ? { truncated: true } : {}),
       }
 
       let newDemoUrl: string | undefined
@@ -460,6 +510,7 @@ export async function POST(request: NextRequest) {
         success: true,
         prototypeCodeUpdated,
         newDemoUrl,
+        truncated,
         threads: summarizeThreads(history.threads),
         activeThreadId: history.activeThreadId,
         revisions: summarizeRevisions(history.revisions),
