@@ -1557,8 +1557,16 @@ Focus on creating a fully functional, production-ready prototype that users can 
             </h2>
             <div className="flex items-center gap-2">
               <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
-                <SelectTrigger className="w-auto h-8 border-none bg-transparent p-0">
-                  <ArrowUpDown className={`w-4 h-4 ${sortBy !== "newest" ? "text-[#E0000A]" : "text-gray-400"}`} />
+                <SelectTrigger
+                  aria-label="Sort trends"
+                  className={`w-auto h-9 px-3 rounded-lg border shadow-xs gap-1.5 text-xs sm:text-sm font-medium transition-colors ${
+                    sortBy !== "newest"
+                      ? "border-[#E0000A]/40 bg-red-50/70 text-[#E0000A] hover:bg-red-50"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-400"
+                  }`}
+                >
+                  <ArrowUpDown className={`w-4 h-4 shrink-0 ${sortBy !== "newest" ? "text-[#E0000A]" : "text-slate-600"}`} />
+                  <span>Sort</span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="newest">Newest First</SelectItem>
