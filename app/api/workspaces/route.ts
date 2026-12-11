@@ -15,6 +15,8 @@ import {
 } from "@/lib/workspaces"
 import { sanitizeString } from "@/lib/security"
 
+const LEADER_ROLE_RE = /^(group creator|team lead|leader|owner|admin|creator)$/i
+
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
