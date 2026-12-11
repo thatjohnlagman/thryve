@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, MoreVertical, ArrowLeft, X, ArrowUpRight } from "lucide-react"
+import { Search, Plus, ArrowLeft, X, ArrowUpRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
@@ -278,8 +278,10 @@ export function TeamsScreen() {
                     size="sm"
                     onClick={() => setShowDotsMenu(!showDotsMenu)}
                     className="h-12 w-12 rounded-full hover:bg-gray-100"
+                    aria-label={showDotsMenu ? "Close workspace actions" : "Open workspace actions"}
+                    aria-expanded={showDotsMenu}
                   >
-                    <MoreVertical size={20} className="text-gray-600" />
+                    <Plus size={20} className="text-gray-600" />
                   </Button>
 
                   {showDotsMenu && (
@@ -331,19 +333,19 @@ export function TeamsScreen() {
                               {team.memberAvatars.slice(0, 3).map((avatar: string, index: number) => (
                                 <div
                                   key={index}
-                                  className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center text-xs font-semibold"
+                                  className="w-8 h-8 rounded-full bg-white text-slate-900 ring-2 ring-white/80 shadow-md flex items-center justify-center text-xs font-bold"
                                 >
                                   {avatar}
                                 </div>
                               ))}
                               {team.member_count > 3 && (
-                                <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center text-xs font-semibold">
+                                <div className="w-8 h-8 rounded-full bg-white text-slate-900 ring-2 ring-white/80 shadow-md flex items-center justify-center text-xs font-bold">
                                   +{team.member_count - 3}
                                 </div>
                               )}
                             </>
                           ) : (
-                            <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center text-xs font-semibold">
+                            <div className="w-8 h-8 rounded-full bg-white text-slate-900 ring-2 ring-white/80 shadow-md flex items-center justify-center text-xs font-bold">
                               U
                             </div>
                           )}
