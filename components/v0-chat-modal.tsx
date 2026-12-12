@@ -593,7 +593,8 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 lg:left-64 xl:left-72 bg-gray-50 z-50 flex overflow-hidden">
+    <>
+    <div className="fixed inset-x-0 top-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:inset-y-0 lg:left-64 xl:left-72 bg-gray-50 z-40 flex overflow-hidden">
       {isSidebarOpen && (
         <div className="fixed inset-0 bg-black/10 backdrop-blur-sm z-40" onClick={() => setIsSidebarOpen(false)} />
       )}
@@ -748,7 +749,7 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
         </div>
       </div>
 
-      <div className="flex flex-col h-dvh w-full overflow-hidden" data-chat-container>
+      <div className="flex flex-col h-full w-full overflow-hidden" data-chat-container>
         <div className="p-2 bg-white border-b border-gray-200 flex-shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -1169,7 +1170,7 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
           </div>
         )}
 
-        <div className="p-4 pb-6 bg-white border-t border-gray-200 flex-shrink-0 mb-16 lg:mb-0">
+        <div className="p-3 sm:p-4 bg-white border-t border-gray-200 flex-shrink-0">
           <div className="flex items-center gap-3 bg-gray-100 rounded-full px-4 py-1.5">
             <button
               onClick={() => fileInputRef.current?.click()}
@@ -1205,6 +1206,7 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
           </div>
         </div>
       </div>
+    </div>
 
       {previewUrl && (
         <WebBrowserModal
@@ -1213,6 +1215,6 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
           fileName={`${prototype.title} (${currentRevision ? `v${currentRevision.version}` : "Preview"})`}
         />
       )}
-    </div>
+    </>
   )
 }

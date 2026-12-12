@@ -375,6 +375,34 @@ export function AIChatScreen() {
   const [canScrollPrev, setCanScrollPrev] = useState(false)
   const [canScrollNext, setCanScrollNext] = useState(false)
 
+  const applyPendingContext = async (conversationsList: ConversationHistory[]) => {
+    const context = sessionStorage.getItem("ai-chat-context")
+    if (!context) return false
+
+    try {
+      const parsed = JSON.parse(context)
+      sessionStorage.removeItem("ai-chat-context")
+      setContextInfo(parsed)
+
+      // Auto-resume existing conversation for this analytics/trend item if one exists
+      const matching = conversationsList.find(
+        (c) => c.context_type === parsed.type && c.context_id && c.context_id === parsed.id,
+      )
+      if (matching) {
+        setCurrentConversationId(matching.id)
+        setIsInitialState(false)
+        await loadMessages(matching.id)
+      } else {
+        resetToNewChat()
+      }
+      return true
+    } catch (e) {
+      console.error("Failed to parse context:", e)
+      resetToNewChat()
+      return true
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
 
@@ -385,41 +413,33 @@ export function AIChatScreen() {
       sessionStorage.setItem("ai-chat-history-cache", JSON.stringify(conversations))
       sessionStorage.setItem("ai-chat-history-timestamp", Date.now().toString())
 
-      const context = sessionStorage.getItem("ai-chat-context")
       const explicitLoad = sessionStorage.getItem("ai-chat-explicit-load")
+      const applied = await applyPendingContext(conversations)
 
-      if (context) {
-        try {
-          const parsed = JSON.parse(context)
-          sessionStorage.removeItem("ai-chat-context")
-          setContextInfo(parsed)
-
-          // Auto-resume existing conversation for this analytics/trend item if one exists
-          const matching = conversations.find(
-            (c) => c.context_type === parsed.type && c.context_id && c.context_id === parsed.id,
-          )
-          if (matching) {
-            setCurrentConversationId(matching.id)
-            setIsInitialState(false)
-            await loadMessages(matching.id)
-          } else {
-            resetToNewChat()
-          }
-        } catch (e) {
-          console.error("Failed to parse context:", e)
+      if (!applied) {
+        if (explicitLoad === "true") {
+          restoreConversation()
+          sessionStorage.removeItem("ai-chat-explicit-load")
+        } else {
           resetToNewChat()
         }
-      } else if (explicitLoad === "true") {
-        restoreConversation()
-        sessionStorage.removeItem("ai-chat-explicit-load")
-      } else {
-        resetToNewChat()
       }
     }
 
     initChat()
+
+    const handleSwitchToAIChatContext = async () => {
+      if (!sessionStorage.getItem("ai-chat-context")) return
+      const conversations = await loadConversationsFromSupabase()
+      if (cancelled) return
+      setConversationHistory(conversations)
+      await applyPendingContext(conversations)
+    }
+
+    window.addEventListener("switch-to-ai-chat", handleSwitchToAIChatContext)
     return () => {
       cancelled = true
+      window.removeEventListener("switch-to-ai-chat", handleSwitchToAIChatContext)
     }
   }, [])
 
@@ -1592,6 +1612,28 @@ export function AIChatScreen() {
               )}
             </div>
           </div>
+          {contextInfo && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs">
+              <span
+                className={`truncate font-medium ${
+                  contextInfo.type === "utility" ? "text-blue-700" : "text-amber-800"
+                }`}
+                title={contextInfo.title}
+              >
+                {contextInfo.type === "utility" ? "Analytics context: " : "Trend context: "}
+                {contextInfo.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleNewChat()}
+                className="inline-flex items-center gap-0.5 text-gray-500 hover:text-gray-800 flex-shrink-0 cursor-pointer"
+                aria-label="Clear active context"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 flex flex-col min-h-0 lg:pl-8 xl:pl-12">
