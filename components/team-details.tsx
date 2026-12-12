@@ -17,6 +17,7 @@ import {
   Edit2,
   Trash2,
   UserMinus,
+  RefreshCw,
 } from "lucide-react"
 import { toast } from "sonner"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -101,6 +102,13 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
 
   const subscriptionRef = useRef<any>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
+  const chatScrollRef = useRef<HTMLDivElement>(null)
+  const pullStartYRef = useRef<number | null>(null)
+  const [pullDistance, setPullDistance] = useState(0)
+  const [isRefreshingChat, setIsRefreshingChat] = useState(false)
+
+  const CHAT_PULL_THRESHOLD = 64
+  const CHAT_PULL_MAX = 96
 
   useEffect(() => {
     if (team?.id) {
@@ -239,6 +247,58 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       await fetchTeamData(true)
     } finally {
       setMessagesLoading(false)
+    }
+  }
+
+  const handleManualChatRefresh = async () => {
+    if (isRefreshingChat) return
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setPullDistance(0)
+      toast.info("You're offline. Showing cached messages.")
+      return
+    }
+    setIsRefreshingChat(true)
+    try {
+      await fetchTeamData(true)
+    } finally {
+      setIsRefreshingChat(false)
+      setPullDistance(0)
+    }
+  }
+
+  const handleChatTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isRefreshingChat || e.touches.length !== 1) return
+    const container = chatScrollRef.current
+    if (!container || container.scrollTop > 0) {
+      pullStartYRef.current = null
+      return
+    }
+    pullStartYRef.current = e.touches[0].clientY
+  }
+
+  const handleChatTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pullStartYRef.current === null || isRefreshingChat || e.touches.length !== 1) return
+    const container = chatScrollRef.current
+    if (!container || container.scrollTop > 0) {
+      pullStartYRef.current = null
+      setPullDistance(0)
+      return
+    }
+    const delta = e.touches[0].clientY - pullStartYRef.current
+    if (delta > 0) {
+      setPullDistance(Math.min(CHAT_PULL_MAX, delta * 0.55))
+    } else if (pullDistance > 0) {
+      setPullDistance(0)
+    }
+  }
+
+  const handleChatTouchEnd = () => {
+    if (pullStartYRef.current === null) return
+    pullStartYRef.current = null
+    if (pullDistance >= CHAT_PULL_THRESHOLD) {
+      handleManualChatRefresh()
+    } else {
+      setPullDistance(0)
     }
   }
 
@@ -591,12 +651,14 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
   return (
     <>
       <div className="min-h-screen bg-white relative z-10">
-        <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-white relative z-20">
-          <Button variant="ghost" size="sm" onClick={onBack} className="p-2">
+        <div className="flex items-center justify-between gap-2 p-4 pr-28 lg:pr-4 border-b border-gray-200 bg-white relative z-20">
+          <Button variant="ghost" size="sm" onClick={onBack} className="p-2 shrink-0">
             <ArrowLeft size={20} />
           </Button>
-          <h2 className="text-lg lg:text-3xl font-semibold lg:font-bold">{workspaceName}</h2>
-          <div className="relative">
+          <h2 className="min-w-0 flex-1 truncate text-center text-lg lg:text-3xl font-semibold lg:font-bold">
+            {workspaceName}
+          </h2>
+          <div className="relative shrink-0">
             <Button
               variant="ghost"
               size="sm"
@@ -966,10 +1028,51 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                 {isLive ? "Live" : "Offline"}
               </div>
             </div>
-            <div className="w-10" />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleManualChatRefresh}
+              disabled={isRefreshingChat}
+              aria-label="Refresh chat messages"
+              title="Refresh messages"
+              className="p-2"
+            >
+              <RefreshCw size={18} className={isRefreshingChat ? "animate-spin text-[#be0e0e]" : "text-gray-600"} />
+            </Button>
           </div>
 
-          <div className="flex-1 p-4 space-y-3 overflow-y-auto">
+          <div
+            ref={chatScrollRef}
+            onTouchStart={handleChatTouchStart}
+            onTouchMove={handleChatTouchMove}
+            onTouchEnd={handleChatTouchEnd}
+            onTouchCancel={handleChatTouchEnd}
+            className="flex-1 p-4 space-y-3 overflow-y-auto overscroll-y-contain"
+          >
+            {(pullDistance > 0 || isRefreshingChat) && (
+              <div
+                className="flex items-center justify-center gap-2 overflow-hidden text-xs text-gray-500 select-none transition-[height] duration-150"
+                style={{ height: isRefreshingChat ? 40 : pullDistance }}
+              >
+                <RefreshCw
+                  size={14}
+                  className={
+                    isRefreshingChat
+                      ? "animate-spin text-[#be0e0e]"
+                      : pullDistance >= CHAT_PULL_THRESHOLD
+                        ? "text-[#be0e0e] transition-transform rotate-180"
+                        : "text-gray-400 transition-transform"
+                  }
+                />
+                <span className={pullDistance >= CHAT_PULL_THRESHOLD || isRefreshingChat ? "font-medium text-[#be0e0e]" : ""}>
+                  {isRefreshingChat
+                    ? "Refreshing messages..."
+                    : pullDistance >= CHAT_PULL_THRESHOLD
+                      ? "Release to refresh"
+                      : "Pull down to refresh"}
+                </span>
+              </div>
+            )}
             {messagesLoading ? (
               <div className="flex-1 flex items-center justify-center">
                 <div className="text-center">
