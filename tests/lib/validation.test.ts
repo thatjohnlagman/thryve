@@ -6,6 +6,7 @@ import {
   isValidEmail,
   isValidOtpCode,
   normalizeOtpCode,
+  validatePasswordChangeInput,
 } from "@/lib/validation"
 
 describe("isValidEmail", () => {
@@ -92,5 +93,29 @@ describe("OTP code validation", () => {
     expect(isValidOtpCode("123456789")).toBe(false)
     expect(isValidOtpCode("12ab56")).toBe(false)
     expect(isValidOtpCode("")).toBe(false)
+  })
+})
+
+describe("validatePasswordChangeInput", () => {
+  it("validates current password, minimum length, difference, and confirmation match", () => {
+    expect(
+      validatePasswordChangeInput({ currentPassword: "", newPassword: "newpass1", confirmPassword: "newpass1" }),
+    ).toEqual({ ok: false, error: "Current password is required." })
+
+    expect(
+      validatePasswordChangeInput({ currentPassword: "oldpass", newPassword: "123", confirmPassword: "123" }),
+    ).toEqual({ ok: false, error: "New password must be at least 6 characters long." })
+
+    expect(
+      validatePasswordChangeInput({ currentPassword: "samepass", newPassword: "samepass", confirmPassword: "samepass" }),
+    ).toEqual({ ok: false, error: "New password must be different from your current password." })
+
+    expect(
+      validatePasswordChangeInput({ currentPassword: "oldpass", newPassword: "newpass1", confirmPassword: "newpass2" }),
+    ).toEqual({ ok: false, error: "New passwords do not match." })
+
+    expect(
+      validatePasswordChangeInput({ currentPassword: "oldpass", newPassword: "newpass1", confirmPassword: "newpass1" }),
+    ).toEqual({ ok: true })
   })
 })

@@ -11,6 +11,9 @@ import {
   LogOut,
   ChevronRight,
   KeyRound,
+  Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +23,7 @@ import { Slider } from "@/components/ui/slider"
 import { supabase } from "@/lib/supabase"
 import { readProfilePrefs, writeProfilePrefs } from "@/lib/profile-prefs"
 import { getClientCustomKeyHeaders } from "@/lib/custom-api-keys"
+import { validatePasswordChangeInput } from "@/lib/validation"
 import { PwaKeysPanel, type SystemKeysStatusResponse } from "@/components/pwa-keys-panel"
 import { SupportTicketPanel } from "@/components/support-ticket-panel"
 import {
@@ -58,11 +62,20 @@ export function ProfileScreen() {
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState<string | null>(null)
   const [profileLoaded, setProfileLoaded] = useState(false)
-  const [activeModal, setActiveModal] = useState<"profile" | "privacy" | "help" | "pwa-keys" | null>(null)
+  const [activeModal, setActiveModal] = useState<
+    "profile" | "privacy" | "change-password" | "help" | "pwa-keys" | null
+  >(null)
   const [editFirstName, setEditFirstName] = useState("")
   const [editLastName, setEditLastName] = useState("")
   const [savingProfile, setSavingProfile] = useState(false)
   const [modalNotice, setModalNotice] = useState("")
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmNewPassword, setConfirmNewPassword] = useState("")
+  const [showCurrentPw, setShowCurrentPw] = useState(false)
+  const [showNewPw, setShowNewPw] = useState(false)
+  const [showConfirmNewPw, setShowConfirmNewPw] = useState(false)
+  const [passwordError, setPasswordError] = useState("")
   const [offlineSummary, setOfflineSummary] = useState<OfflineReadinessSummary | null>(null)
   const [syncingOffline, setSyncingOffline] = useState(false)
   const [resettingApp, setResettingApp] = useState(false)
@@ -285,6 +298,82 @@ export function ProfileScreen() {
     }
   }
 
+  const openChangePasswordModal = () => {
+    setModalNotice("")
+    setPasswordError("")
+    setCurrentPassword("")
+    setNewPassword("")
+    setConfirmNewPassword("")
+    setShowCurrentPw(false)
+    setShowNewPw(false)
+    setShowConfirmNewPw(false)
+    setActiveModal("change-password")
+  }
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (savingProfile) return
+
+    setPasswordError("")
+    setModalNotice("")
+
+    const check = validatePasswordChangeInput({
+      currentPassword,
+      newPassword,
+      confirmPassword: confirmNewPassword,
+    })
+    if (!check.ok) {
+      setPasswordError(check.error)
+      return
+    }
+
+    if (!userEmail) {
+      setPasswordError("No email is associated with this account.")
+      return
+    }
+
+    if (!isBrowserOnline()) {
+      setPasswordError("Connect to the internet to change your password.")
+      return
+    }
+
+    setSavingProfile(true)
+    try {
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: userEmail,
+        password: currentPassword,
+      })
+
+      if (verifyError) {
+        setPasswordError(
+          verifyError.message.toLowerCase().includes("invalid login credentials")
+            ? "Current password is incorrect."
+            : verifyError.message,
+        )
+        return
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword,
+      })
+
+      if (updateError) {
+        setPasswordError(updateError.message || "Failed to update password.")
+        return
+      }
+
+      setCurrentPassword("")
+      setNewPassword("")
+      setConfirmNewPassword("")
+      setModalNotice("Password updated successfully!")
+      toast.success("Password updated successfully!")
+    } catch (err: any) {
+      setPasswordError(err?.message || "Failed to update password.")
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
   const handleSendPasswordReset = async () => {
     if (!userEmail) {
       setModalNotice("No email associated with this account.")
@@ -451,6 +540,13 @@ export function ProfileScreen() {
             setModalNotice("")
             setActiveModal("profile")
           },
+        },
+        {
+          icon: <Lock className="w-5 h-5" />,
+          label: "Change password",
+          description: "Update your account password",
+          type: "navigation",
+          onClick: openChangePasswordModal,
         },
         {
           icon: <Shield className="w-5 h-5" />,
@@ -659,7 +755,7 @@ export function ProfileScreen() {
           className={
             activeModal === "pwa-keys"
               ? "sm:max-w-xl max-h-[85vh] overflow-y-auto"
-              : activeModal === "help"
+              : activeModal === "help" || activeModal === "change-password"
                 ? "sm:max-w-md max-h-[85vh] overflow-y-auto"
                 : "sm:max-w-md"
           }
@@ -752,17 +848,22 @@ export function ProfileScreen() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <p className="font-medium text-gray-900">Password Reset</p>
+                  <p className="font-medium text-gray-900">Password &amp; Recovery</p>
                   <p className="text-xs text-gray-600">
-                    Send a password reset link to {userEmail || "your registered email"}.
+                    Update your password directly or send a reset link to {userEmail || "your registered email"}.
                   </p>
-                  <Button
-                    variant="outline"
-                    onClick={handleSendPasswordReset}
-                    disabled={savingProfile || !userEmail}
-                  >
-                    {savingProfile ? "Sending..." : "Send Password Reset Email"}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={openChangePasswordModal} disabled={savingProfile || !userEmail}>
+                      Change Password
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={handleSendPasswordReset}
+                      disabled={savingProfile || !userEmail}
+                    >
+                      {savingProfile ? "Sending..." : "Send Reset Email"}
+                    </Button>
+                  </div>
                 </div>
                 {modalNotice && <p className="text-sm text-[#7A1216] font-medium">{modalNotice}</p>}
               </div>
@@ -771,6 +872,120 @@ export function ProfileScreen() {
                   Close
                 </Button>
               </DialogFooter>
+            </>
+          )}
+
+          {activeModal === "change-password" && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Change Password</DialogTitle>
+                <DialogDescription>
+                  Verify your current password and choose a new password (at least 6 characters).
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleChangePassword} className="space-y-4 py-2">
+                {passwordError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                    {passwordError}
+                  </div>
+                )}
+                {modalNotice && (
+                  <div className="rounded-lg border border-green-200 bg-green-50 p-2.5 text-xs font-medium text-green-700">
+                    {modalNotice}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="current-password" className="text-sm font-medium text-gray-700">
+                    Current Password
+                  </label>
+                  <div className="relative">
+                    <Input
+                      id="current-password"
+                      type={showCurrentPw ? "text" : "password"}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Enter current password"
+                      disabled={savingProfile}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPw((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 cursor-pointer"
+                      aria-label={showCurrentPw ? "Hide current password" : "Show current password"}
+                    >
+                      {showCurrentPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="new-password" className="text-sm font-medium text-gray-700">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <Input
+                      id="new-password"
+                      type={showNewPw ? "text" : "password"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      disabled={savingProfile}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPw((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 cursor-pointer"
+                      aria-label={showNewPw ? "Hide new password" : "Show new password"}
+                    >
+                      {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="confirm-new-password" className="text-sm font-medium text-gray-700">
+                    Confirm New Password
+                  </label>
+                  <div className="relative">
+                    <Input
+                      id="confirm-new-password"
+                      type={showConfirmNewPw ? "text" : "password"}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      disabled={savingProfile}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmNewPw((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 cursor-pointer"
+                      aria-label={showConfirmNewPw ? "Hide confirm password" : "Show confirm password"}
+                    >
+                      {showConfirmNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <DialogFooter className="flex gap-2 pt-1">
+                  <Button type="button" variant="outline" onClick={() => setActiveModal(null)} disabled={savingProfile}>
+                    Close
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={savingProfile || !currentPassword || !newPassword || !confirmNewPassword}
+                    className="bg-[#7A1216] hover:bg-[#5A0E11] text-white"
+                  >
+                    {savingProfile ? "Updating..." : "Update Password"}
+                  </Button>
+                </DialogFooter>
+              </form>
             </>
           )}
 

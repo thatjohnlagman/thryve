@@ -46,3 +46,25 @@ export function normalizeOtpCode(value: string): string {
 export function isValidOtpCode(value: string): boolean {
   return /^\d{6,8}$/.test(normalizeOtpCode(value))
 }
+
+/** Validates in-app password change inputs before re-authenticating and updating Supabase Auth. */
+export function validatePasswordChangeInput(input: {
+  currentPassword: string
+  newPassword: string
+  confirmPassword: string
+}): { ok: true } | { ok: false; error: string } {
+  const { currentPassword, newPassword, confirmPassword } = input
+  if (!currentPassword) {
+    return { ok: false, error: "Current password is required." }
+  }
+  if (newPassword.length < 6) {
+    return { ok: false, error: "New password must be at least 6 characters long." }
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: "New password must be different from your current password." }
+  }
+  if (newPassword !== confirmPassword) {
+    return { ok: false, error: "New passwords do not match." }
+  }
+  return { ok: true }
+}
