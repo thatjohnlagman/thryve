@@ -29,6 +29,7 @@ import {
   saveClientPreferredSlot,
 } from "@/lib/custom-api-keys"
 import { isBrowserOnline, type OfflineReadinessSummary } from "@/lib/offline-cache"
+import { formatDateTimePH } from "@/lib/datetime"
 
 export interface KeySlotStatus {
   index: number
@@ -533,7 +534,7 @@ export function PwaKeysPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-[11px] text-gray-500">
             {offlineSummary?.lastSyncedAt
-              ? `Last synced ${new Date(offlineSummary.lastSyncedAt).toLocaleString()}`
+              ? `Last synced ${formatDateTimePH(offlineSummary.lastSyncedAt)}`
               : "Not synced yet"}
           </span>
           <div className="flex items-center gap-2">

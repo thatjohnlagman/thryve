@@ -1,4 +1,5 @@
 import { isValidEmail } from "@/lib/validation"
+import { formatFullDateTimePH } from "@/lib/datetime"
 
 export const DEFAULT_SUPPORT_RECIPIENT = "johnferrydizonlagman@gmail.com"
 
@@ -160,7 +161,7 @@ export function buildSupportTicketEmailHtml(ticket: SupportTicket, reporterName?
                     <td style="padding:4px 0;"><strong>From:</strong> ${safeName ? `${safeName} (${safeEmail})` : safeEmail}</td>
                   </tr>
                   <tr>
-                    <td style="padding:4px 0;"><strong>Submitted:</strong> ${escapeHtml(ticket.createdAt)}</td>
+                    <td style="padding:4px 0;"><strong>Submitted:</strong> ${escapeHtml(formatFullDateTimePH(ticket.createdAt, ticket.createdAt))}</td>
                   </tr>
                 </table>
               </td>

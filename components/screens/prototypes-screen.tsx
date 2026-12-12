@@ -35,6 +35,7 @@ import { V0ChatModal } from "@/components/v0-chat-modal"
 import { createClient } from "@/lib/supabase"
 import { canAutoGenerateMoreToday, notifyIfEnabled } from "@/lib/profile-prefs"
 import { addNotification } from "@/lib/notifications"
+import { formatDatePH, formatFullDatePH, formatTimePH, getManilaDateKey } from "@/lib/datetime"
 import {
   getCachedAuthUser,
   getCachedPrototypes,
@@ -71,13 +72,7 @@ interface PrototypesScreenProps {
 
 function formatPrototypeDate(dateInput?: string | null): string {
   if (!dateInput) return ""
-  const d = new Date(dateInput)
-  if (isNaN(d.getTime())) return String(dateInput).slice(0, 10)
-  return d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  })
+  return formatDatePH(dateInput, String(dateInput).slice(0, 10))
 }
 
 export function PrototypesScreen({ onNavbarToggle }: PrototypesScreenProps) {
@@ -122,14 +117,10 @@ export function PrototypesScreen({ onNavbarToggle }: PrototypesScreenProps) {
   }, [firstName, lastName])
 
   const todayCount = useMemo(() => {
-    const today = new Date().toDateString()
+    const todayKey = getManilaDateKey(new Date())
     return prototypes.filter((p) => {
       if (!p.created_at) return false
-      try {
-        return new Date(p.created_at).toDateString() === today
-      } catch {
-        return false
-      }
+      return getManilaDateKey(p.created_at) === todayKey
     }).length
   }, [prototypes])
 
@@ -139,21 +130,8 @@ export function PrototypesScreen({ onNavbarToggle }: PrototypesScreenProps) {
   useEffect(() => {
     const updateDateTime = () => {
       const now = new Date()
-      setCurrentDateStr(
-        now.toLocaleDateString("en-US", {
-          weekday: "long",
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-        })
-      )
-      setCurrentTimeStr(
-        now.toLocaleTimeString("en-US", {
-          hour: "numeric",
-          minute: "2-digit",
-          hour12: true,
-        })
-      )
+      setCurrentDateStr(formatFullDatePH(now))
+      setCurrentTimeStr(formatTimePH(now))
     }
     updateDateTime()
     const timer = setInterval(updateDateTime, 60000)
@@ -716,16 +694,7 @@ Focus on creating an impressive, practical, usable prototype that demonstrates c
     setShowViewAll(true)
   }
 
-  const getCurrentDate = () => {
-    const today = new Date()
-    const options: Intl.DateTimeFormatOptions = {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    }
-    return today.toLocaleDateString("en-US", options)
-  }
+  const getCurrentDate = () => formatFullDatePH(new Date())
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {

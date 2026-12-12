@@ -15,6 +15,7 @@ import {
 } from "@/lib/workspaces"
 import { sanitizeString } from "@/lib/security"
 import { notifyTeamMembers } from "@/lib/server-notifications"
+import { formatTimePH } from "@/lib/datetime"
 
 const LEADER_ROLE_RE = /^(group creator|team lead|leader|owner|admin|creator)$/i
 
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
           description: a.content ?? a.description ?? "",
           content: a.content ?? a.description ?? "",
           user: prof || { name: "Workspace Member", avatar: "W" },
-          timestamp: new Date(a.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatTimePH(a.created_at),
           created_at: a.created_at,
         }
       })
@@ -137,7 +138,7 @@ export async function GET(request: NextRequest) {
           id: m.id,
           user: prof?.name || "Workspace Member",
           message: m.message,
-          timestamp: new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatTimePH(m.created_at),
           isUser: m.user_id === user.id,
           created_at: m.created_at,
         }
@@ -414,7 +415,7 @@ export async function POST(request: NextRequest) {
           id: data.id,
           user: user.name || "You",
           message: data.message,
-          timestamp: new Date(data.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatTimePH(data.created_at),
           isUser: true,
           created_at: data.created_at,
         },
@@ -469,7 +470,7 @@ export async function POST(request: NextRequest) {
             name: user.name || "Workspace Member",
             avatar: (user.name?.charAt(0) || "W").toUpperCase(),
           },
-          timestamp: new Date(data.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatTimePH(data.created_at),
         },
       })
     }

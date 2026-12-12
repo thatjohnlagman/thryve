@@ -19,6 +19,7 @@ import {
 } from "@/lib/support-tickets"
 import { isBrowserOnline } from "@/lib/offline-cache"
 import { pushNotification } from "@/lib/notifications"
+import { formatDatePH } from "@/lib/datetime"
 import { supabase } from "@/lib/supabase"
 
 interface SupportTicketPanelProps {
@@ -324,7 +325,7 @@ export function SupportTicketPanel({
                 </div>
                 <p className="mt-0.5 font-medium text-gray-900 truncate">{item.subject}</p>
                 <p className="text-[11px] text-gray-500">
-                  {item.category} · {new Date(item.createdAt).toLocaleDateString()}
+                  {item.category} · {formatDatePH(item.createdAt)}
                 </p>
               </div>
             ))}

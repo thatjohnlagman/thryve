@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WebBrowserModal } from "@/components/web-browser-modal"
 import { createClient } from "@/lib/supabase"
+import { formatTimePH } from "@/lib/datetime"
 
 interface TeamDetailsProps {
   team: any
@@ -203,7 +204,7 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       id: `temp-${Date.now()}`,
       user: "You",
       message: chatMessage.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: formatTimePH(new Date()),
       isUser: true,
       created_at: new Date().toISOString(),
     }

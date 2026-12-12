@@ -7,6 +7,7 @@ import {
   generateTicketId,
   validateSupportTicketInput,
 } from "@/lib/support-tickets"
+import { formatFullDateTimePH } from "@/lib/datetime"
 
 /** Submits a support ticket and forwards it via Gmail SMTP to the support inbox. */
 export async function POST(request: NextRequest) {
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
       `Category: ${ticket.category}`,
       `From: ${reporterName ? `${reporterName} <${ticket.email}>` : ticket.email}`,
       `Subject: ${ticket.subject}`,
-      `Submitted: ${ticket.createdAt}`,
+      `Submitted: ${formatFullDateTimePH(ticket.createdAt, ticket.createdAt)}`,
       "",
       "How can we help you:",
       ticket.description || "(No additional description provided)",

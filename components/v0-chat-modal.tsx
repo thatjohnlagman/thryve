@@ -31,6 +31,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
 import { WebBrowserModal } from "@/components/web-browser-modal"
 import { formatAttachedFilesContext } from "@/lib/file-attachments"
+import { formatDateTimePH } from "@/lib/datetime"
 import ReactMarkdown from "react-markdown"
 
 interface V0ChatMessage {
@@ -570,14 +571,7 @@ export function V0ChatModal({ isOpen, onClose, prototype, onNewDemo }: V0ChatMod
     }
   }
 
-  const formatTimestamp = (timestamp: string) => {
-    return new Date(timestamp).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-  }
+  const formatTimestamp = (timestamp: string) => formatDateTimePH(timestamp)
 
   const filteredRevisions = revisions.filter(
     (rev) =>

@@ -30,6 +30,7 @@ import { toast } from "sonner"
 import { DashboardBrowserModal } from "@/components/dashboard-browser-modal"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { formatAttachedFilesContext } from "@/lib/file-attachments"
+import { formatDatePH, formatTimePH } from "@/lib/datetime"
 import {
   getCachedChatConversations,
   getCachedChatMessages,
@@ -1469,7 +1470,7 @@ export function AIChatScreen() {
                             {conversation.lastMessage}
                           </div>
                           <div className="text-[11px] text-gray-400 mt-1.5">
-                            {new Date(conversation.timestamp).toLocaleDateString()} • {conversation.messageCount} msgs
+                            {formatDatePH(conversation.timestamp)} • {conversation.messageCount} msgs
                           </div>
                         </div>
                       </Button>
@@ -2152,10 +2153,7 @@ export function AIChatScreen() {
                               <p
                                 className={`text-xs ${message.message_type === "user" ? "text-red-100" : "text-gray-500"}`}
                               >
-                                {new Date(message.created_at).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                {formatTimePH(message.created_at)}
                               </p>
 
                               <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">

@@ -16,6 +16,7 @@ import { readSpreadsheetFileAsCsv } from "@/lib/spreadsheet"
 import { supabase } from "@/lib/supabase"
 import { addNotification } from "@/lib/notifications"
 import { notifyIfEnabled } from "@/lib/profile-prefs"
+import { formatShortDatePH } from "@/lib/datetime"
 import {
   getCachedUtilities,
   isBrowserOnline,
@@ -53,7 +54,7 @@ function formatRelativeTime(dateInput: Date | string | null | undefined): string
   if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`
   if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`
   if (diffInSeconds < 604800) return `${Math.floor(diffInSeconds / 86400)}d ago`
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  return formatShortDatePH(date, "Recently")
 }
 
 function checkIsDashboardExpired(item: { dashboard_expires_at?: string | null }): boolean {
