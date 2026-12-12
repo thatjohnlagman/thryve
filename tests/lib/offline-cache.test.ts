@@ -7,6 +7,7 @@ import {
   getCachedNews,
   getCachedProfile,
   getCachedPrototypes,
+  getCachedTeamDetails,
   getCachedTrends,
   getCachedUtilities,
   getCachedWorkspaces,
@@ -18,6 +19,7 @@ import {
   saveCachedNews,
   saveCachedProfile,
   saveCachedPrototypes,
+  saveCachedTeamDetails,
   saveCachedTrends,
   saveCachedUtilities,
   saveCachedWorkspaces,
@@ -74,6 +76,7 @@ describe("offline-cache", () => {
     saveCachedTrends([{ id: "t-1", title: "AI Agents" }], storage)
     saveCachedNews({ items: [{ title: "Breaking" }], updatedAt: "2026-12-10T00:00:00Z" }, storage)
     saveCachedWorkspaces([{ id: "w-1", name: "Core" }], storage)
+    saveCachedTeamDetails("w-1", { members: [{ id: "m-1" }], messages: [{ id: "msg-1" }] }, storage)
 
     expect(getCachedPrototypes(storage)).toHaveLength(1)
     expect(getCachedUtilities(storage)).toHaveLength(1)
@@ -82,6 +85,7 @@ describe("offline-cache", () => {
     expect(getCachedTrends(storage)).toHaveLength(1)
     expect(getCachedNews(storage)?.items).toHaveLength(1)
     expect(getCachedWorkspaces(storage)).toHaveLength(1)
+    expect(getCachedTeamDetails<{ members: any[]; messages: any[] }>("w-1", storage)?.members).toHaveLength(1)
   })
 
   it("clears all user-scoped offline caches on sign out while keeping unrelated storage keys", () => {
@@ -90,8 +94,10 @@ describe("offline-cache", () => {
     saveCachedAuthUser({ id: "u-1", email: "a@b.com" }, storage)
     saveCachedPrototypes([{ id: "p-1" }], storage)
     saveCachedChatMessages("c-1", [{ id: "m-1" }], storage)
+    saveCachedTeamDetails("w-1", { members: [{ id: "m-1" }] }, storage)
 
     clearUserOfflineCaches(storage)
+    expect(getCachedTeamDetails("w-1", storage)).toBeNull()
 
     expect(getCachedAuthUser(storage)).toBeNull()
     expect(getCachedPrototypes(storage)).toEqual([])

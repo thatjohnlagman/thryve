@@ -18,6 +18,7 @@ export const OFFLINE_KEYS = {
   TRENDS: `${CACHE_PREFIX}trends`,
   NEWS: `${CACHE_PREFIX}news`,
   WORKSPACES: `${CACHE_PREFIX}workspaces`,
+  TEAM_DETAILS_PREFIX: `${CACHE_PREFIX}team_details:`,
   PWA_READY_AT: `${CACHE_PREFIX}pwa_ready_at`,
 } as const
 
@@ -181,6 +182,16 @@ export function saveCachedWorkspaces<T>(workspaces: T[], customStorage?: Storage
 
 export function getCachedWorkspaces<T>(customStorage?: Storage): T[] {
   return readCachedJson<T[]>(OFFLINE_KEYS.WORKSPACES, customStorage) || []
+}
+
+export function saveCachedTeamDetails<T>(teamId: string, details: T, customStorage?: Storage): boolean {
+  if (!teamId) return false
+  return saveCachedJson(`${OFFLINE_KEYS.TEAM_DETAILS_PREFIX}${teamId}`, details, customStorage)
+}
+
+export function getCachedTeamDetails<T>(teamId?: string | null, customStorage?: Storage): T | null {
+  if (!teamId) return null
+  return readCachedJson<T>(`${OFFLINE_KEYS.TEAM_DETAILS_PREFIX}${teamId}`, customStorage)
 }
 
 export function clearUserOfflineCaches(customStorage?: Storage): void {

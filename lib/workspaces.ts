@@ -147,16 +147,26 @@ export function generateInviteCode(seedId?: string): string {
   return code
 }
 
+const WORKSPACES_META_TTL_MS = 10_000
+let cachedWorkspacesMeta: { data: WorkspacesMetaStore; expiresAt: number } | null = null
+
 /** Load workspace metadata (invite codes, colors, project details & pins) from Supabase Storage. */
 export async function loadWorkspacesMeta(supabase: SupabaseClient): Promise<WorkspacesMetaStore> {
+  if (!process.env.VITEST && cachedWorkspacesMeta && Date.now() < cachedWorkspacesMeta.expiresAt) {
+    return cachedWorkspacesMeta.data
+  }
   try {
     const { data, error } = await supabase.storage.from(META_BUCKET).download(META_PATH)
     if (!error && data) {
       const parsed = JSON.parse(await data.text())
-      return {
+      const resolved: WorkspacesMetaStore = {
         teams: parsed?.teams && typeof parsed.teams === "object" ? parsed.teams : {},
         projects: parsed?.projects && typeof parsed.projects === "object" ? parsed.projects : {},
       }
+      if (!process.env.VITEST) {
+        cachedWorkspacesMeta = { data: resolved, expiresAt: Date.now() + WORKSPACES_META_TTL_MS }
+      }
+      return resolved
     }
   } catch {
     // First run with no metadata file yet.
@@ -166,6 +176,7 @@ export async function loadWorkspacesMeta(supabase: SupabaseClient): Promise<Work
 
 /** Persist workspace metadata back to Supabase Storage. */
 export async function saveWorkspacesMeta(supabase: SupabaseClient, meta: WorkspacesMetaStore): Promise<boolean> {
+  cachedWorkspacesMeta = null
   const { error } = await supabase.storage.from(META_BUCKET).upload(META_PATH, JSON.stringify(meta), {
     contentType: "application/json",
     upsert: true,
@@ -173,6 +184,9 @@ export async function saveWorkspacesMeta(supabase: SupabaseClient, meta: Workspa
   if (error) {
     console.warn("[Workspaces] Failed to save metadata:", error.message)
     return false
+  }
+  if (!process.env.VITEST) {
+    cachedWorkspacesMeta = { data: meta, expiresAt: Date.now() + WORKSPACES_META_TTL_MS }
   }
   return true
 }

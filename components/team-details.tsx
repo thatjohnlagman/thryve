@@ -27,6 +27,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WebBrowserModal } from "@/components/web-browser-modal"
 import { createClient } from "@/lib/supabase"
 import { formatTimePH } from "@/lib/datetime"
+import { getCachedTeamDetails, saveCachedTeamDetails } from "@/lib/offline-cache"
+
+interface CachedTeamDetailsBundle {
+  announcements: any[]
+  projects: any[]
+  members: any[]
+  messages: any[]
+  currentUserId: string | null
+  teamCreatedBy: string | null
+  isLeader: boolean
+}
 
 interface TeamDetailsProps {
   team: any
@@ -62,15 +73,19 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
     url: "",
   })
 
-  const [announcements, setAnnouncements] = useState<any[]>([])
-  const [chatMessages, setChatMessages] = useState<any[]>([])
-  const [pinnedProjects, setPinnedProjects] = useState<any[]>([])
-  const [allProjects, setAllProjects] = useState<any[]>([])
-  const [members, setMembers] = useState<any[]>([])
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [teamCreatedBy, setTeamCreatedBy] = useState<string | null>(null)
-  const [isLeader, setIsLeader] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const initialCached = getCachedTeamDetails<CachedTeamDetailsBundle>(team?.id)
+
+  const [announcements, setAnnouncements] = useState<any[]>(() => initialCached?.announcements || [])
+  const [chatMessages, setChatMessages] = useState<any[]>(() => initialCached?.messages || [])
+  const [pinnedProjects, setPinnedProjects] = useState<any[]>(() =>
+    (initialCached?.projects || []).filter((p: any) => p.is_pinned),
+  )
+  const [allProjects, setAllProjects] = useState<any[]>(() => initialCached?.projects || [])
+  const [members, setMembers] = useState<any[]>(() => initialCached?.members || [])
+  const [currentUserId, setCurrentUserId] = useState<string | null>(() => initialCached?.currentUserId || null)
+  const [teamCreatedBy, setTeamCreatedBy] = useState<string | null>(() => initialCached?.teamCreatedBy || null)
+  const [isLeader, setIsLeader] = useState(() => Boolean(initialCached?.isLeader))
+  const [loading, setLoading] = useState(() => !initialCached)
   const [isLive, setIsLive] = useState(false)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [showInviteModal, setShowInviteModal] = useState(false)
@@ -89,7 +104,19 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
 
   useEffect(() => {
     if (team?.id) {
-      fetchTeamData()
+      const cached = getCachedTeamDetails<CachedTeamDetailsBundle>(team.id)
+      if (cached) {
+        setAnnouncements(cached.announcements || [])
+        setAllProjects(cached.projects || [])
+        setPinnedProjects((cached.projects || []).filter((p: any) => p.is_pinned))
+        setMembers(cached.members || [])
+        setChatMessages(cached.messages || [])
+        setCurrentUserId(cached.currentUserId || null)
+        setTeamCreatedBy(cached.teamCreatedBy || null)
+        setIsLeader(Boolean(cached.isLeader))
+        setLoading(false)
+      }
+      fetchTeamData(Boolean(cached))
       setupRealtimeSubscription()
     }
 
@@ -171,6 +198,14 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       })
       if (!res.ok) return
       const data = await res.json()
+      const nextAnnouncements = Array.isArray(data.announcements) ? data.announcements : announcements
+      const nextProjects = Array.isArray(data.projects) ? data.projects : allProjects
+      const nextMembers = Array.isArray(data.members) ? data.members : members
+      const nextMessages = Array.isArray(data.messages) ? data.messages : chatMessages
+      const nextUserId = "currentUserId" in data ? data.currentUserId || null : currentUserId
+      const nextCreatedBy = "teamCreatedBy" in data ? data.teamCreatedBy || null : teamCreatedBy
+      const nextIsLeader = typeof data.isLeader === "boolean" ? data.isLeader : isLeader
+
       if (Array.isArray(data.announcements)) setAnnouncements(data.announcements)
       if (Array.isArray(data.projects)) {
         setAllProjects(data.projects)
@@ -181,6 +216,16 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
       if ("currentUserId" in data) setCurrentUserId(data.currentUserId || null)
       if ("teamCreatedBy" in data) setTeamCreatedBy(data.teamCreatedBy || null)
       if (typeof data.isLeader === "boolean") setIsLeader(data.isLeader)
+
+      saveCachedTeamDetails<CachedTeamDetailsBundle>(team.id, {
+        announcements: nextAnnouncements,
+        projects: nextProjects,
+        members: nextMembers,
+        messages: nextMessages,
+        currentUserId: nextUserId,
+        teamCreatedBy: nextCreatedBy,
+        isLeader: nextIsLeader,
+      })
     } catch (error) {
       console.error("Error fetching team data:", error)
     } finally {
@@ -756,7 +801,13 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                     <Users size={20} className="text-gray-600 stroke-red-500 hover:text-red-600" />
                   </div>
                   <h4 className="font-medium text-gray-900 lg:text-xl">View Members</h4>
-                  <p className="text-sm lg:text-lg text-gray-600">{members.length} members</p>
+                  <p className="text-sm lg:text-lg text-gray-600">
+                    {loading && members.length === 0
+                      ? team?.member_count
+                        ? `${team.member_count} members`
+                        : "Loading..."
+                      : `${members.length} members`}
+                  </p>
                 </CardContent>
               </Card>
 
@@ -769,7 +820,9 @@ export function TeamDetails({ team, onBack }: TeamDetailsProps) {
                     <MessageCircle size={20} className="text-gray-600 stroke-red-500 hover:text-red-600" />
                   </div>
                   <h4 className="font-medium text-gray-900 lg:text-xl">View Chat</h4>
-                  <p className="text-sm lg:text-lg text-gray-600">{chatMessages.length} messages</p>
+                  <p className="text-sm lg:text-lg text-gray-600">
+                    {loading && chatMessages.length === 0 ? "Loading..." : `${chatMessages.length} messages`}
+                  </p>
                 </CardContent>
               </Card>
             </div>

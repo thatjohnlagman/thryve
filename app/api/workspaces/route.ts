@@ -60,9 +60,8 @@ export async function GET(request: NextRequest) {
       const { membership, error: membershipError } = await resolveMembership(supabase, teamId, user.id)
       if (membershipError || !membership) return membershipError ?? notATeamMember()
 
-      const meta = await loadWorkspacesMeta(supabase)
-
-      const [{ data: teamRow }, { data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+      const [meta, { data: teamRow }, { data: announcements }, { data: projects }, { data: members }, { data: messages }] = await Promise.all([
+        loadWorkspacesMeta(supabase),
         supabase.from("teams").select("id, created_by").eq("id", teamId).maybeSingle(),
         supabase.from("team_announcements").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
         supabase.from("team_projects").select("*").eq("team_id", teamId).order("created_at", { ascending: false }),
@@ -158,10 +157,9 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    const meta = await loadWorkspacesMeta(supabase)
-
     // List only workspaces the user actively belongs to (or owns).
-    const [{ data: memberships }, { data: createdTeams }] = await Promise.all([
+    const [meta, { data: memberships }, { data: createdTeams }] = await Promise.all([
+      loadWorkspacesMeta(supabase),
       supabase.from("team_members").select("team_id, role").eq("user_id", user.id).eq("is_active", true),
       supabase.from("teams").select("*").eq("created_by", user.id),
     ])
